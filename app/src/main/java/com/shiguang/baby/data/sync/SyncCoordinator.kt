@@ -1,0 +1,328 @@
+package com.shiguang.baby.data.sync
+
+import android.content.Context
+import android.net.Uri
+import android.provider.Settings
+import com.shiguang.baby.BuildConfig
+import com.shiguang.baby.data.baidu.BaiduAuthRepository
+import com.shiguang.baby.data.baidu.BaiduPanClient
+import com.shiguang.baby.data.repository.BabyRepository
+import com.shiguang.baby.data.repository.MediaFileHelper
+import com.shiguang.baby.data.repository.MediaRepository
+import com.shiguang.baby.domain.model.BabyInfo
+import com.shiguang.baby.domain.model.MediaItem
+import com.shiguang.baby.domain.model.MediaType
+import com.shiguang.baby.domain.sync.LocalSyncSnapshot
+import com.shiguang.baby.domain.sync.MergePlan
+import com.shiguang.baby.domain.sync.NeedLoginException
+import com.shiguang.baby.domain.sync.REMOTE_FILES
+import com.shiguang.baby.domain.sync.REMOTE_LATEST
+import com.shiguang.baby.domain.sync.RemoteSyncSnapshot
+import com.shiguang.baby.domain.sync.SYNC_FORMAT_VERSION
+import com.shiguang.baby.domain.sync.SyncBaby
+import com.shiguang.baby.domain.sync.SyncConflict
+import com.shiguang.baby.domain.sync.SyncManifest
+import com.shiguang.baby.domain.sync.SyncMediaEntry
+import com.shiguang.baby.domain.sync.SyncMediaIndex
+import com.shiguang.baby.domain.sync.SyncMerger
+import com.shiguang.baby.domain.sync.SyncProgress
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+
+class SyncCoordinator(
+    private val context: Context,
+    private val auth: BaiduAuthRepository,
+    private val pan: BaiduPanClient,
+    private val babyRepository: BabyRepository,
+    private val mediaRepository: MediaRepository
+) {
+    private val prefs = context.getSharedPreferences("shiguang_sync", Context.MODE_PRIVATE)
+
+    private val _progress = MutableStateFlow<SyncProgress>(SyncProgress.Idle)
+    val progress: StateFlow<SyncProgress> = _progress.asStateFlow()
+
+    private val _conflicts = MutableStateFlow<List<SyncConflict>>(emptyList())
+    val conflicts: StateFlow<List<SyncConflict>> = _conflicts.asStateFlow()
+
+    fun lastSyncAt(): Long = prefs.getLong("last_sync_at", 0L)
+
+    suspend fun sync(): SyncProgress {
+        if (!auth.isLoggedIn.value) {
+            val failed = SyncProgress.Failed("请先登录百度网盘")
+            _progress.value = failed
+            return failed
+        }
+        return try {
+            _progress.value = SyncProgress.Comparing
+            mediaRepository.ensureContentHashes()
+            pan.ensureAppFolders()
+
+            val local = buildLocalSnapshot()
+            val remote = loadRemoteSnapshot()
+            val plan = SyncMerger.merge(local, remote)
+            _conflicts.value = plan.conflicts
+
+            var uploaded = 0
+            var downloaded = 0
+
+            // uploads
+            val uploads = plan.toUpload
+            uploads.forEachIndexed { index, entry ->
+                _progress.value = SyncProgress.Uploading(index + 1, uploads.size, entry.uuid.take(8))
+                val uri = local.localUriByUuid[entry.uuid]
+                if (!uri.isNullOrBlank()) {
+                    val file = resolveLocalFile(uri)
+                    if (file != null && file.exists()) {
+                        val remotePath = "$REMOTE_FILES/${entry.file}"
+                        pan.uploadFile(remotePath, file)
+                        uploaded++
+                    }
+                }
+            }
+
+            // downloads
+            val downloads = plan.toDownload
+            downloads.forEachIndexed { index, entry ->
+                _progress.value = SyncProgress.Downloading(index + 1, downloads.size, entry.uuid.take(8))
+                applyDownloadedMedia(entry)
+                downloaded++
+            }
+
+            // meta remote wins
+            for (entry in plan.metaRemoteWins) {
+                applyRemoteMeta(entry)
+            }
+
+            // baby
+            plan.babyToApplyRemote?.let { applyRemoteBaby(it) }
+
+            _progress.value = SyncProgress.WritingMeta
+            publishRemotePackage(local, plan)
+
+            // clear dirty for known local items
+            for (uuid in local.media.keys) {
+                if (plan.conflicts.none { it.uuid == uuid }) {
+                    mediaRepository.clearDirty(uuid)
+                }
+            }
+
+            prefs.edit().putLong("last_sync_at", System.currentTimeMillis()).apply()
+            val msg = buildString {
+                append("同步完成：上传 ${uploaded}，下载 ${downloaded}")
+                if (plan.conflicts.isNotEmpty()) append("，冲突 ${plan.conflicts.size} 条待处理")
+            }
+            val done = SyncProgress.Completed(uploaded, downloaded, plan.conflicts.size, msg)
+            _progress.value = done
+            done
+        } catch (e: BaiduAuthRepository.NeedBaiduLogin) {
+            val failed = SyncProgress.Failed("登录已失效，请重新登录")
+            _progress.value = failed
+            failed
+        } catch (e: NeedLoginException) {
+            val failed = SyncProgress.Failed(e.message ?: "需要登录")
+            _progress.value = failed
+            failed
+        } catch (e: Exception) {
+            val failed = SyncProgress.Failed(e.message ?: "同步失败")
+            _progress.value = failed
+            failed
+        }
+    }
+
+    suspend fun resolveConflictKeepLocal(conflict: SyncConflict) {
+        when (conflict.kind) {
+            com.shiguang.baby.domain.sync.ConflictKind.MEDIA_CONTENT -> {
+                val local = conflict.localMedia ?: return
+                val item = mediaRepository.getByUuid(local.uuid) ?: return
+                val file = resolveLocalFile(item.uri) ?: return
+                pan.uploadFile("$REMOTE_FILES/${local.file}", file)
+                // force local meta on next package publish via dirty
+                mediaRepository.updateSyncMeta(
+                    uuid = local.uuid,
+                    contentHash = local.contentHash,
+                    remoteFsId = item.remoteFsId,
+                    syncDirty = true,
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+            com.shiguang.baby.domain.sync.ConflictKind.BABY_BIRTH_DATE -> {
+                // keep local: just re-upload on next sync
+            }
+        }
+        _conflicts.value = _conflicts.value.filterNot { it.uuid == conflict.uuid && it.kind == conflict.kind }
+    }
+
+    suspend fun resolveConflictKeepRemote(conflict: SyncConflict) {
+        when (conflict.kind) {
+            com.shiguang.baby.domain.sync.ConflictKind.MEDIA_CONTENT -> {
+                val remote = conflict.remoteMedia ?: return
+                applyDownloadedMedia(remote)
+            }
+            com.shiguang.baby.domain.sync.ConflictKind.BABY_BIRTH_DATE -> {
+                conflict.remoteBaby?.let { applyRemoteBaby(it) }
+            }
+        }
+        _conflicts.value = _conflicts.value.filterNot { it.uuid == conflict.uuid && it.kind == conflict.kind }
+    }
+
+    private suspend fun buildLocalSnapshot(): LocalSyncSnapshot {
+        val baby = babyRepository.getBabyInfoOnce()
+        val mediaItems = mediaRepository.getAllMediaItemsOnce()
+        val mediaMap = linkedMapOf<String, SyncMediaEntry>()
+        val uriMap = linkedMapOf<String, String>()
+        for (item in mediaItems) {
+            if (item.uuid.isBlank()) continue
+            val ext = MediaFileHelper.getExtension(item.mimeType)
+            val fileName = item.uuid + ext
+            mediaMap[item.uuid] = SyncMediaEntry(
+                uuid = item.uuid,
+                mediaType = item.mediaType.name,
+                takenAt = item.takenAt,
+                createdAt = item.createdAt,
+                updatedAt = item.updatedAt,
+                mimeType = item.mimeType,
+                fileSize = item.fileSize,
+                durationMs = item.durationMs,
+                note = item.note,
+                timeSource = item.timeSource.name,
+                file = fileName,
+                contentHash = item.contentHash
+            )
+            uriMap[item.uuid] = item.uri
+        }
+        val syncBaby = baby?.let {
+            SyncBaby(
+                uuid = it.uuid.ifBlank { java.util.UUID.randomUUID().toString() },
+                name = it.name,
+                birthDate = it.birthDate,
+                avatarFile = null,
+                createdAt = it.createdAt,
+                updatedAt = it.updatedAt
+            )
+        }
+        return LocalSyncSnapshot(syncBaby, mediaMap, uriMap)
+    }
+
+    private suspend fun loadRemoteSnapshot(): RemoteSyncSnapshot {
+        val manifestText = pan.downloadText("$REMOTE_LATEST/manifest.json")
+        val babyText = pan.downloadText("$REMOTE_LATEST/baby.json")
+        val indexText = pan.downloadText("$REMOTE_LATEST/media_index.json")
+        val manifest = manifestText?.let { runCatching { SyncPackageCodec.decodeManifest(it) }.getOrNull() }
+        val baby = babyText?.let { runCatching { SyncPackageCodec.decodeBaby(it) }.getOrNull() }
+        val index = indexText?.let { runCatching { SyncPackageCodec.decodeMediaIndex(it) }.getOrNull() }
+        val media = index?.items?.associateBy { it.uuid } ?: emptyMap()
+        return RemoteSyncSnapshot(manifest, baby, media)
+    }
+
+    private suspend fun applyDownloadedMedia(entry: SyncMediaEntry) {
+        val ext = entry.file.substringAfterLast('.', MediaFileHelper.getExtension(entry.mimeType).removePrefix("."))
+        val extension = if (ext.startsWith(".")) ext else ".$ext"
+        val mediaType = entry.mediaTypeEnum()
+        val subDir = when (mediaType) {
+            MediaType.VIDEO -> "Movies"
+            MediaType.AUDIO -> "Music"
+            MediaType.PHOTO -> "Pictures"
+        }
+        val dir = File(context.filesDir, subDir)
+        if (!dir.exists()) dir.mkdirs()
+        val dest = File(dir, "SYNC_${entry.uuid}$extension")
+        val remotePath = "$REMOTE_FILES/${entry.file}"
+        val ok = pan.downloadToFile(remotePath, dest)
+        if (!ok) throw Exception("下载失败: ${entry.uuid}")
+        val uri = MediaFileHelper.toFileProviderUri(context, dest).toString()
+        val existing = mediaRepository.getByUuid(entry.uuid)
+        val item = MediaItem(
+            id = existing?.id ?: 0,
+            uuid = entry.uuid,
+            uri = uri,
+            mediaType = mediaType,
+            takenAt = entry.takenAt,
+            createdAt = entry.createdAt,
+            updatedAt = entry.updatedAt,
+            mimeType = entry.mimeType,
+            fileSize = if (entry.fileSize > 0) entry.fileSize else dest.length(),
+            durationMs = entry.durationMs,
+            thumbnailUri = existing?.thumbnailUri,
+            babyId = existing?.babyId ?: 0,
+            note = entry.note,
+            timeSource = entry.timeSourceEnum(),
+            contentHash = entry.contentHash,
+            remoteFsId = existing?.remoteFsId,
+            syncDirty = false
+        )
+        if (existing != null && existing.uri != uri) {
+            MediaFileHelper.deleteInternalUri(context, existing.uri)
+        }
+        mediaRepository.upsertFromSync(item)
+    }
+
+    private suspend fun applyRemoteMeta(entry: SyncMediaEntry) {
+        val existing = mediaRepository.getByUuid(entry.uuid) ?: return
+        mediaRepository.upsertFromSync(
+            existing.copy(
+                takenAt = entry.takenAt,
+                updatedAt = entry.updatedAt,
+                note = entry.note,
+                timeSource = entry.timeSourceEnum(),
+                contentHash = entry.contentHash ?: existing.contentHash,
+                durationMs = entry.durationMs ?: existing.durationMs,
+                mimeType = entry.mimeType.ifBlank { existing.mimeType },
+                fileSize = if (entry.fileSize > 0) entry.fileSize else existing.fileSize,
+                syncDirty = false
+            )
+        )
+    }
+
+    private suspend fun applyRemoteBaby(remote: SyncBaby) {
+        val existing = babyRepository.getBabyInfoOnce()
+        babyRepository.upsertFromSync(
+            BabyInfo(
+                id = existing?.id ?: 0,
+                uuid = remote.uuid,
+                name = remote.name,
+                birthDate = remote.birthDate,
+                avatarUri = existing?.avatarUri,
+                createdAt = remote.createdAt,
+                updatedAt = remote.updatedAt
+            )
+        )
+    }
+
+    private suspend fun publishRemotePackage(localBefore: LocalSyncSnapshot, plan: MergePlan) {
+        // rebuild local after downloads
+        val local = buildLocalSnapshot()
+        // merge map: start remote-equivalent from local truth + keep conflict locals as-is
+        val merged = linkedMapOf<String, SyncMediaEntry>()
+        merged.putAll(local.media)
+        // ensure uploaded entries present
+        for (e in plan.toUpload) merged[e.uuid] = local.media[e.uuid] ?: e
+        for (e in plan.metaLocalWins) merged[e.uuid] = local.media[e.uuid] ?: e
+
+        val index = SyncMediaIndex(SYNC_FORMAT_VERSION, merged.values.sortedByDescending { it.takenAt })
+        val baby = plan.babyToUpload ?: local.baby
+        val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
+        val manifest = SyncManifest(
+            formatVersion = SYNC_FORMAT_VERSION,
+            exportedAt = System.currentTimeMillis(),
+            deviceId = deviceId,
+            mediaCount = index.items.size,
+            contentHash = null,
+            appVersion = BuildConfig.VERSION_NAME
+        )
+        pan.uploadText("$REMOTE_LATEST/media_index.json", SyncPackageCodec.encodeMediaIndex(index))
+        if (baby != null) {
+            pan.uploadText("$REMOTE_LATEST/baby.json", SyncPackageCodec.encodeBaby(baby))
+        }
+        pan.uploadText("$REMOTE_LATEST/manifest.json", SyncPackageCodec.encodeManifest(manifest))
+    }
+
+    private fun resolveLocalFile(uriString: String): File? {
+        return try {
+            MediaFileHelper.resolveFile(context, Uri.parse(uriString))
+        } catch (_: Exception) {
+            null
+        }
+    }
+}

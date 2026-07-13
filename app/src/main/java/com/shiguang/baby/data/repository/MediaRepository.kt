@@ -1,0 +1,161 @@
+package com.shiguang.baby.data.repository
+
+import android.content.Context
+import android.net.Uri
+import com.shiguang.baby.data.database.dao.MediaItemDao
+import com.shiguang.baby.data.database.entity.MediaItemEntity
+import com.shiguang.baby.domain.model.MediaItem
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.security.MessageDigest
+import java.util.UUID
+
+class MediaRepository(
+    private val mediaItemDao: MediaItemDao,
+    private val appContext: Context
+) {
+
+    fun getAllMediaItems(): Flow<List<MediaItem>> {
+        return mediaItemDao.getAllMediaItems().map { entities ->
+            entities.map { it.toDomain() }
+        }
+    }
+
+    suspend fun getAllMediaItemsOnce(): List<MediaItem> {
+        return mediaItemDao.getAllMediaItemsOnce().map { it.toDomain() }
+    }
+
+    suspend fun getById(id: Long): MediaItem? {
+        return mediaItemDao.getById(id)?.toDomain()
+    }
+
+    suspend fun getByUuid(uuid: String): MediaItem? {
+        return mediaItemDao.getByUuid(uuid)?.toDomain()
+    }
+
+    suspend fun getDirty(): List<MediaItem> {
+        return mediaItemDao.getDirty().map { it.toDomain() }
+    }
+
+    suspend fun insert(mediaItem: MediaItem): Long {
+        val now = System.currentTimeMillis()
+        val withIdentity = mediaItem.copy(
+            uuid = mediaItem.uuid.ifBlank { UUID.randomUUID().toString() },
+            createdAt = if (mediaItem.createdAt > 0) mediaItem.createdAt else now,
+            updatedAt = if (mediaItem.updatedAt > 0) mediaItem.updatedAt else now,
+            syncDirty = true,
+            contentHash = mediaItem.contentHash ?: computeContentHash(mediaItem.uri)
+        )
+        return mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity))
+    }
+
+    suspend fun update(mediaItem: MediaItem) {
+        val old = mediaItemDao.getById(mediaItem.id)?.toDomain()
+        val now = System.currentTimeMillis()
+        val uriChanged = old != null && old.uri != mediaItem.uri
+        val hash = when {
+            !mediaItem.contentHash.isNullOrBlank() && !uriChanged -> mediaItem.contentHash
+            else -> computeContentHash(mediaItem.uri)
+        }
+        val updated = mediaItem.copy(
+            uuid = mediaItem.uuid.ifBlank { old?.uuid ?: UUID.randomUUID().toString() },
+            updatedAt = now,
+            contentHash = hash,
+            syncDirty = true
+        )
+        mediaItemDao.update(MediaItemEntity.fromDomain(updated))
+        if (old != null && old.uri != mediaItem.uri) {
+            MediaFileHelper.deleteInternalUri(appContext, old.uri)
+        }
+        if (old != null && old.thumbnailUri != null && old.thumbnailUri != mediaItem.thumbnailUri) {
+            MediaFileHelper.deleteInternalUri(appContext, old.thumbnailUri)
+        }
+    }
+
+    suspend fun upsertFromSync(mediaItem: MediaItem) {
+        val existing = mediaItemDao.getByUuid(mediaItem.uuid)
+        if (existing == null) {
+            mediaItemDao.insert(
+                MediaItemEntity.fromDomain(
+                    mediaItem.copy(
+                        id = 0,
+                        uuid = mediaItem.uuid.ifBlank { UUID.randomUUID().toString() }
+                    )
+                )
+            )
+        } else {
+            mediaItemDao.update(
+                MediaItemEntity.fromDomain(
+                    mediaItem.copy(id = existing.id, uuid = existing.uuid)
+                )
+            )
+        }
+    }
+
+    suspend fun updateSyncMeta(
+        uuid: String,
+        contentHash: String?,
+        remoteFsId: String?,
+        syncDirty: Boolean,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
+        mediaItemDao.updateSyncMeta(uuid, contentHash, remoteFsId, syncDirty, updatedAt)
+    }
+
+    suspend fun clearDirty(uuid: String) {
+        mediaItemDao.clearDirty(uuid)
+    }
+
+    suspend fun deleteById(id: Long) {
+        val old = mediaItemDao.getById(id)?.toDomain()
+        mediaItemDao.deleteById(id)
+        if (old != null) {
+            MediaFileHelper.deleteInternalUri(appContext, old.uri)
+            MediaFileHelper.deleteInternalUri(appContext, old.thumbnailUri)
+        }
+    }
+
+    suspend fun deleteByIds(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        val files = ids.mapNotNull { id -> mediaItemDao.getById(id)?.toDomain() }
+        mediaItemDao.deleteByIds(ids)
+        files.forEach { old ->
+            MediaFileHelper.deleteInternalUri(appContext, old.uri)
+            MediaFileHelper.deleteInternalUri(appContext, old.thumbnailUri)
+        }
+    }
+
+    fun computeContentHash(uriString: String): String? {
+        return try {
+            val uri = Uri.parse(uriString)
+            val file = MediaFileHelper.resolveFile(appContext, uri)
+            if (file != null && file.exists()) {
+                hashStream(file.inputStream())
+            } else {
+                appContext.contentResolver.openInputStream(uri)?.use { hashStream(it) }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun hashStream(input: java.io.InputStream): String {
+        val digest = MessageDigest.getInstance("MD5")
+        val buf = ByteArray(8192)
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            digest.update(buf, 0, n)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    suspend fun ensureContentHashes() {
+        val all = mediaItemDao.getAllMediaItemsOnce()
+        for (entity in all) {
+            if (!entity.contentHash.isNullOrBlank()) continue
+            val hash = computeContentHash(entity.uri) ?: continue
+            mediaItemDao.update(entity.copy(contentHash = hash))
+        }
+    }
+}

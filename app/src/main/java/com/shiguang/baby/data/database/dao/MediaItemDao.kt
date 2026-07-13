@@ -1,0 +1,65 @@
+package com.shiguang.baby.data.database.dao
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import com.shiguang.baby.data.database.entity.MediaItemEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface MediaItemDao {
+
+    @Query("SELECT * FROM media_items ORDER BY taken_at DESC")
+    fun getAllMediaItems(): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items ORDER BY taken_at DESC")
+    suspend fun getAllMediaItemsOnce(): List<MediaItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(mediaItem: MediaItemEntity): Long
+
+    @Update
+    suspend fun update(mediaItem: MediaItemEntity)
+
+    @Delete
+    suspend fun delete(mediaItem: MediaItemEntity)
+
+    @Query("DELETE FROM media_items WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM media_items WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("SELECT * FROM media_items WHERE id = :id")
+    suspend fun getById(id: Long): MediaItemEntity?
+
+    @Query("SELECT * FROM media_items WHERE uuid = :uuid LIMIT 1")
+    suspend fun getByUuid(uuid: String): MediaItemEntity?
+
+    @Query("SELECT * FROM media_items WHERE sync_dirty = 1")
+    suspend fun getDirty(): List<MediaItemEntity>
+
+    @Query(
+        """
+        UPDATE media_items SET
+            content_hash = :contentHash,
+            remote_fs_id = :remoteFsId,
+            sync_dirty = :syncDirty,
+            updated_at = :updatedAt
+        WHERE uuid = :uuid
+        """
+    )
+    suspend fun updateSyncMeta(
+        uuid: String,
+        contentHash: String?,
+        remoteFsId: String?,
+        syncDirty: Boolean,
+        updatedAt: Long
+    )
+
+    @Query("UPDATE media_items SET sync_dirty = 0 WHERE uuid = :uuid")
+    suspend fun clearDirty(uuid: String)
+}
