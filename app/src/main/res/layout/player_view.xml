@@ -5,7 +5,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@android:color/black"
+    app:animation_enabled="true"
+    app:controller_layout_id="@layout/player_control_view"
     app:keep_content_on_player_reset="false"
+    app:show_buffering="when_playing"
+    app:show_subtitle_button="false"
+    app:show_timeout="3000"
+    app:show_vr_button="false"
     app:shutter_background_color="@android:color/black"
     app:surface_type="texture_view"
     app:use_controller="true" />

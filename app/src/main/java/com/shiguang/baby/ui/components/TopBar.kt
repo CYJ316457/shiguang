@@ -2,9 +2,7 @@ package com.shiguang.baby.ui.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DropdownMenu
@@ -21,14 +19,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.shiguang.baby.R
 import com.shiguang.baby.ui.theme.OnSurfaceVariant
@@ -39,7 +35,6 @@ import com.shiguang.baby.ui.theme.Primary
 fun ShiGuangTopBar(
     onSettingsClick: () -> Unit,
     onAddClick: () -> Unit,
-    babyName: String? = null,
     surfaceAlpha: Float = 0f,
     densityLabel: String? = null,
     onDensityClick: (() -> Unit)? = null,
@@ -228,19 +223,5 @@ fun ShiGuangTopBar(
                 }
             }
         )
-
-        if (!selectionMode && !babyName.isNullOrBlank()) {
-            Text(
-                text = babyName,
-                style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 2.dp)
-            )
-        }
     }
 }

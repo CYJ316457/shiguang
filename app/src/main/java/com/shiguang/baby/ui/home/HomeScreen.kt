@@ -197,7 +197,6 @@ fun HomeScreen(
     Scaffold(
         topBar = {
             ShiGuangTopBar(
-                babyName = uiState.babyInfo?.name,
                 surfaceAlpha = surfaceAlpha,
                 densityLabel = uiState.density.label,
                 onDensityClick = if (uiState.selectionMode) null else {
