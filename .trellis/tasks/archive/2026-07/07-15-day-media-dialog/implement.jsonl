@@ -1,0 +1,6 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": "app/src/main/java/com/shiguang/baby/ui/home/DayGroupCard.kt", "reason": "8格上限与MoreThumb点击入口"}
+{"file": "app/src/main/java/com/shiguang/baby/ui/home/HomeScreen.kt", "reason": "onClickMore接线与onOpenDayDetail"}
+{"file": "app/src/main/java/com/shiguang/baby/ui/home/DayDetailScreen.kt", "reason": "待移除/抽取复用的跳转页"}
+{"file": "app/src/main/java/com/shiguang/baby/ui/navigation/AppNavigation.kt", "reason": "DAY_DETAIL路由注册需移除"}
+{"file": "app/src/main/java/com/shiguang/baby/ui/home/HomeViewModel.kt", "reason": "mediaForDay等可复用方法"}

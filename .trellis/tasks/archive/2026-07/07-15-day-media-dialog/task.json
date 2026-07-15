@@ -1,0 +1,32 @@
+{
+  "id": "day-media-dialog",
+  "name": "day-media-dialog",
+  "title": "当日媒体弹窗展示（替代查看更多跳转页）",
+  "description": "主页同一天媒体超过8条时，点击\"更多\"格改为弹出对话框展示当天全部媒体，不再跳转DayDetailScreen独立页面",
+  "status": "completed",
+  "dev_type": "feature",
+  "scope": "ui",
+  "package": "app",
+  "priority": "P2",
+  "creator": "CYJ",
+  "assignee": "CYJ",
+  "createdAt": "2026-07-15",
+  "completedAt": "2026-07-15",
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "app/src/main/java/com/shiguang/baby/ui/home/DayGroupCard.kt",
+    "app/src/main/java/com/shiguang/baby/ui/home/HomeScreen.kt",
+    "app/src/main/java/com/shiguang/baby/ui/home/DayDetailScreen.kt",
+    "app/src/main/java/com/shiguang/baby/ui/navigation/AppNavigation.kt",
+    "app/src/main/java/com/shiguang/baby/ui/home/HomeViewModel.kt"
+  ],
+  "notes": "8格上限与MoreThumb渲染在DayGroupCard.kt(GRID_MAX_CELLS=8)；跳转接线在HomeScreen.kt(onOpenDayDetail)与AppNavigation.kt(DAY_DETAIL路由)；当日数据来源HomeViewModel.mediaForDay()已就绪可直接复用。",
+  "meta": {}
+}
