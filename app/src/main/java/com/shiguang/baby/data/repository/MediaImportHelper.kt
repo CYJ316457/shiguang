@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.shiguang.baby.domain.model.MediaType
 import com.shiguang.baby.ui.upload.CapturedMedia
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 统一把 URI 变成可入库的 [CapturedMedia]：
@@ -18,14 +20,14 @@ object MediaImportHelper {
         data class Failure(val message: String) : PrepareResult()
     }
 
-    fun prepareFromUri(
+    suspend fun prepareFromUri(
         context: Context,
         sourceUri: Uri,
         defaultMime: String = "image/jpeg",
         defaultTakenAt: Long = System.currentTimeMillis(),
         alreadyInternal: Boolean = false,
         durationOverrideMs: Long? = null
-    ): PrepareResult {
+    ): PrepareResult = withContext(Dispatchers.IO) {
         val mimeType = MediaFileHelper.getMimeType(context, sourceUri).ifEmpty { defaultMime }
         val mediaType = MediaFileHelper.mediaTypeFromMime(mimeType)
         val extension = MediaFileHelper.getExtension(mimeType)
@@ -38,7 +40,7 @@ object MediaImportHelper {
                 MediaType.VIDEO -> "500MB"
                 MediaType.AUDIO -> "100MB"
             }
-            return PrepareResult.Failure("文件过大，请选择不超过 $label 的文件")
+            return@withContext PrepareResult.Failure("文件过大，请选择不超过 $label 的文件")
         }
 
         val finalUri = if (alreadyInternal) {
@@ -47,7 +49,7 @@ object MediaImportHelper {
             MediaFileHelper.copyToInternalStorage(context, sourceUri, extension)
         }
         if (finalUri == null) {
-            return PrepareResult.Failure("保存媒体失败，请重试")
+            return@withContext PrepareResult.Failure("保存媒体失败，请重试")
         }
 
         val taken = MediaFileHelper.resolveTakenAt(context, sourceUri, defaultTakenAt)
@@ -55,13 +57,13 @@ object MediaImportHelper {
             if (!alreadyInternal) {
                 MediaFileHelper.deleteInternalUri(context, finalUri.toString())
             }
-            return PrepareResult.Failure("拍摄时间不能是未来时间")
+            return@withContext PrepareResult.Failure("拍摄时间不能是未来时间")
         }
 
         val durationMs = durationOverrideMs
             ?: MediaFileHelper.resolveDurationMs(context, sourceUri, mediaType)
 
-        return PrepareResult.Success(
+        PrepareResult.Success(
             CapturedMedia(
                 uri = finalUri.toString(),
                 mediaType = mediaType,
@@ -69,7 +71,8 @@ object MediaImportHelper {
                 mimeType = mimeType,
                 fileSize = if (fileSize > 0) fileSize else MediaFileHelper.getFileSize(context, finalUri),
                 durationMs = durationMs,
-                timeSource = taken.timeSource
+                timeSource = taken.timeSource,
+                thumbnailUri = MediaThumbnailHelper.create(context, finalUri, mediaType)
             )
         )
     }

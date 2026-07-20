@@ -478,33 +478,47 @@ class HomeViewModel(
                     )
                 }
 
-                var success = 0
                 var failed = 0
+                val preparedMedia = mutableListOf<CapturedMedia>()
 
                 limited.forEachIndexed { index, uri ->
                     _uiState.update {
                         it.copy(importCurrent = index + 1, importTotal = limited.size)
                     }
-                    val prepared = withContext(Dispatchers.IO) {
-                        MediaImportHelper.prepareFromUri(
+                    val prepared = MediaImportHelper.prepareFromUri(
                             context = appContext,
                             sourceUri = uri,
                             defaultMime = "image/jpeg",
                             alreadyInternal = false
-                        )
-                    }
+                    )
                     when (prepared) {
-                        is MediaImportHelper.PrepareResult.Success -> {
-                            try {
-                                insertCaptured(prepared.media, babyInfo.id)
-                                success++
-                            } catch (_: Exception) {
-                                MediaFileHelper.deleteInternalUri(appContext, prepared.media.uri)
-                                failed++
-                            }
-                        }
+                        is MediaImportHelper.PrepareResult.Success -> preparedMedia += prepared.media
                         is MediaImportHelper.PrepareResult.Failure -> failed++
                     }
+                }
+
+                val success = if (preparedMedia.isEmpty()) 0 else try {
+                    mediaRepository.insertAll(preparedMedia.map { captured ->
+                        MediaItem(
+                            uri = captured.uri,
+                            mediaType = captured.mediaType,
+                            takenAt = captured.takenAt,
+                            mimeType = captured.mimeType,
+                            fileSize = captured.fileSize,
+                            durationMs = captured.durationMs,
+                            thumbnailUri = captured.thumbnailUri,
+                            babyId = babyInfo.id,
+                            timeSource = captured.timeSource
+                        )
+                    })
+                    preparedMedia.size
+                } catch (_: Exception) {
+                    preparedMedia.forEach { media ->
+                        MediaFileHelper.deleteInternalUri(appContext, media.uri)
+                        MediaFileHelper.deleteInternalUri(appContext, media.thumbnailUri)
+                    }
+                    failed += preparedMedia.size
+                    0
                 }
 
                 val total = limited.size
@@ -535,6 +549,7 @@ class HomeViewModel(
             mimeType = captured.mimeType,
             fileSize = captured.fileSize,
             durationMs = captured.durationMs,
+            thumbnailUri = captured.thumbnailUri,
             babyId = babyId,
             timeSource = captured.timeSource
         )

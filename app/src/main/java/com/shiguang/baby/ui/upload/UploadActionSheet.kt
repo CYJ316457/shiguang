@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import com.shiguang.baby.domain.model.MediaType
 import com.shiguang.baby.domain.model.TimeSource
 import com.shiguang.baby.ui.components.MediaIcon
 import java.io.File
+import kotlinx.coroutines.launch
 
 data class CapturedMedia(
     val uri: String,
@@ -55,7 +57,8 @@ data class CapturedMedia(
     val mimeType: String,
     val fileSize: Long,
     val durationMs: Long?,
-    val timeSource: TimeSource
+    val timeSource: TimeSource,
+    val thumbnailUri: String? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,6 +73,7 @@ fun UploadActionSheet(
     if (!show) return
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
     var showRecorder by remember { mutableStateOf(false) }
     var pendingCameraAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -81,8 +85,9 @@ fun UploadActionSheet(
         alreadyInternal: Boolean = false,
         durationOverrideMs: Long? = null
     ) {
-        when (
-            val result = MediaImportHelper.prepareFromUri(
+        scope.launch {
+            when (
+                val result = MediaImportHelper.prepareFromUri(
                 context = context,
                 sourceUri = sourceUri,
                 defaultMime = defaultMime,
@@ -90,9 +95,10 @@ fun UploadActionSheet(
                 alreadyInternal = alreadyInternal,
                 durationOverrideMs = durationOverrideMs
             )
-        ) {
-            is MediaImportHelper.PrepareResult.Success -> onMediaCaptured(result.media)
-            is MediaImportHelper.PrepareResult.Failure -> onError(result.message)
+            ) {
+                is MediaImportHelper.PrepareResult.Success -> onMediaCaptured(result.media)
+                is MediaImportHelper.PrepareResult.Failure -> onError(result.message)
+            }
         }
     }
 
