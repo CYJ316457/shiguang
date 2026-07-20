@@ -1,8 +1,5 @@
 package com.shiguang.baby.ui.home
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -28,20 +24,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -52,11 +44,11 @@ import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
 import com.shiguang.baby.domain.model.TimelineDensity
 import com.shiguang.baby.domain.model.TimelineItem
+import com.shiguang.baby.ui.components.ActionIcon
+import com.shiguang.baby.ui.components.ActionIcons
 import com.shiguang.baby.ui.components.MediaTypeIcon
 import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
-import com.shiguang.baby.ui.components.ActionIcon
-import com.shiguang.baby.ui.components.ActionIcons
 
 private const val GRID_COLUMNS = 4
 private const val GRID_MAX_CELLS = 8
@@ -87,19 +79,10 @@ fun DayGroupCard(
     val visibleItems = group.mediaItems.take(visibleCount)
     val moreCount = total - visibleCount
 
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(group.dayKey) {
-        appear.snapTo(0f)
-        appear.animateTo(1f, animationSpec = tween(360, easing = FastOutSlowInEasing))
-    }
-
+    // 不做进场动画：LazyColumn 回收复用时动画会反复触发，滚动时明显卡顿
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                alpha = appear.value
-                translationY = (1f - appear.value) * 18f
-            }
             .padding(vertical = density.verticalPaddingDp.dp)
     ) {
         TimelineRailLabel(
@@ -237,8 +220,13 @@ private fun MediaThumb(
     ) {
         when (item.mediaType) {
             MediaType.PHOTO, MediaType.VIDEO -> {
+                // 宫格缩略图边长约 1/4 屏宽，限制解码尺寸即可
                 AsyncImage(
-                    model = mediaThumbnailModel(LocalContext.current, item),
+                    model = rememberMediaThumbnailModel(
+                        mediaItem = item,
+                        displayHeight = 96.dp,
+                        widthMultiplier = 1f
+                    ),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

@@ -19,6 +19,9 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
             .components {
                 add(VideoFrameDecoder.Factory())
             }
+            // 列表滚动优先流畅：允许硬件位图、跨淡入关闭由请求侧控制
+            .allowHardware(true)
+            .crossfade(false)
             .build()
     }
 

@@ -1,10 +1,5 @@
 package com.shiguang.baby.ui.home
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,9 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -83,22 +75,10 @@ fun TimelineCard(
     isSelected: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(mediaItem.id) {
-        appear.snapTo(0f)
-        appear.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
-        )
-    }
-
+    // 不做进场动画：LazyColumn 回收复用时动画会反复触发，滚动时明显卡顿
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                alpha = appear.value
-                translationY = (1f - appear.value) * 18f
-            }
             .padding(vertical = density.verticalPaddingDp.dp)
     ) {
         TimelineRailLabel(
@@ -232,17 +212,6 @@ fun TimelineRailLabel(
     val lines = remember(relativeDescription) {
         CalculateRelativeTimeUseCase.timelineAgeLines(relativeDescription)
     }
-    val pulse = remember { Animatable(1f) }
-    LaunchedEffect(relativeDescription) {
-        pulse.snapTo(0.72f)
-        pulse.animateTo(
-            1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        )
-    }
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -255,9 +224,7 @@ fun TimelineRailLabel(
             contentAlignment = Alignment.Center
         ) {
             Box(
-                modifier = Modifier
-                    .size(dotSize + 8.dp)
-                    .scale(pulse.value),
+                modifier = Modifier.size(dotSize + 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
@@ -330,17 +297,6 @@ fun TimelineDot(
     size: Dp = 10.dp,
     modifier: Modifier = Modifier
 ) {
-    val pulse = remember { Animatable(1f) }
-    LaunchedEffect(Unit) {
-        pulse.snapTo(0.6f)
-        pulse.animateTo(
-            1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        )
-    }
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.TopStart
@@ -352,9 +308,7 @@ fun TimelineDot(
             contentAlignment = Alignment.Center
         ) {
             Box(
-                modifier = Modifier
-                    .size(size + 8.dp)
-                    .scale(pulse.value),
+                modifier = Modifier.size(size + 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(

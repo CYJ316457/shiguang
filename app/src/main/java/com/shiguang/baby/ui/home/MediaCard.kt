@@ -23,24 +23,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
-import com.shiguang.baby.domain.model.TimelineDensity
 import com.shiguang.baby.domain.model.TimeSource
-import com.shiguang.baby.ui.theme.AudioColor
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
-import com.shiguang.baby.ui.theme.PhotoColor
-import com.shiguang.baby.ui.theme.Primary
+import com.shiguang.baby.domain.model.TimelineDensity
+import com.shiguang.baby.ui.components.ActionIcon
+import com.shiguang.baby.ui.components.ActionIcons
 import com.shiguang.baby.ui.components.MediaIcon
 import com.shiguang.baby.ui.components.MediaTypeIcon
 import com.shiguang.baby.ui.components.mediaIconRes
+import com.shiguang.baby.ui.theme.AudioColor
+import com.shiguang.baby.ui.theme.OnSurfaceVariant
+import com.shiguang.baby.ui.theme.PhotoColor
 import com.shiguang.baby.ui.theme.VideoColor
-import com.shiguang.baby.ui.components.ActionIcon
-import com.shiguang.baby.ui.components.ActionIcons
 
 @Composable
 fun MediaCard(
@@ -87,7 +85,10 @@ fun MediaCard(
                             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                     ) {
                         AsyncImage(
-                            model = mediaThumbnailModel(LocalContext.current, mediaItem),
+                            model = rememberMediaThumbnailModel(
+                                mediaItem = mediaItem,
+                                displayHeight = photoH
+                            ),
                             contentDescription = null,
                             modifier = Modifier
                                 .fillMaxWidth()

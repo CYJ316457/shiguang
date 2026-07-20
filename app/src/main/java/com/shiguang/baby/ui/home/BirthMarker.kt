@@ -1,8 +1,5 @@
 package com.shiguang.baby.ui.home
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -17,12 +14,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -43,20 +37,10 @@ fun BirthMarker(
 ) {
     val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
     val dateStr = dateFormat.format(Date(birthDate))
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(birthDate) {
-        appear.snapTo(0f)
-        appear.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
-    }
 
+    // 不做进场动画：LazyColumn 回收复用时会反复触发，滚动经过出生日时卡一下
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                alpha = appear.value
-                scaleX = 0.96f + 0.04f * appear.value
-                scaleY = 0.96f + 0.04f * appear.value
-            },
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = PrimaryContainer),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
