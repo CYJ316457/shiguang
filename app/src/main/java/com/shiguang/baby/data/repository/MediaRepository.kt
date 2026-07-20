@@ -3,10 +3,14 @@ package com.shiguang.baby.data.repository
 import android.content.Context
 import android.net.Uri
 import com.shiguang.baby.data.database.dao.MediaItemDao
+import com.shiguang.baby.data.database.entity.HomeMediaItemRow
 import com.shiguang.baby.data.database.entity.MediaItemEntity
 import com.shiguang.baby.domain.model.MediaItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -20,6 +24,11 @@ class MediaRepository(
             entities.map { it.toDomain() }
         }
     }
+
+    fun getHomeMediaItems(): Flow<List<MediaItem>> =
+        mediaItemDao.getHomeMediaItems()
+            .map { rows -> rows.map(HomeMediaItemRow::toDomain) }
+            .flowOn(Dispatchers.Default)
 
     suspend fun getAllMediaItemsOnce(): List<MediaItem> {
         return mediaItemDao.getAllMediaItemsOnce().map { it.toDomain() }
@@ -47,6 +56,22 @@ class MediaRepository(
             contentHash = mediaItem.contentHash ?: computeContentHash(mediaItem.uri)
         )
         return mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity))
+    }
+
+    suspend fun insertAll(mediaItems: List<MediaItem>): List<Long> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        mediaItemDao.insertAll(
+            mediaItems.map { item ->
+                val withIdentity = item.copy(
+                    uuid = item.uuid.ifBlank { UUID.randomUUID().toString() },
+                    createdAt = if (item.createdAt > 0) item.createdAt else now,
+                    updatedAt = if (item.updatedAt > 0) item.updatedAt else now,
+                    syncDirty = true,
+                    contentHash = item.contentHash ?: computeContentHash(item.uri)
+                )
+                MediaItemEntity.fromDomain(withIdentity)
+            }
+        )
     }
 
     suspend fun update(mediaItem: MediaItem) {

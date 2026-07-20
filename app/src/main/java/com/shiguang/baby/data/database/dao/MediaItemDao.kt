@@ -6,20 +6,34 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.shiguang.baby.data.database.entity.HomeMediaItemRow
 import com.shiguang.baby.data.database.entity.MediaItemEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MediaItemDao {
 
-    @Query("SELECT * FROM media_items ORDER BY taken_at DESC")
+    @Query("SELECT * FROM media_items ORDER BY taken_at DESC, id DESC")
     fun getAllMediaItems(): Flow<List<MediaItemEntity>>
 
-    @Query("SELECT * FROM media_items ORDER BY taken_at DESC")
+    @Query("SELECT * FROM media_items ORDER BY taken_at DESC, id DESC")
     suspend fun getAllMediaItemsOnce(): List<MediaItemEntity>
+
+    @Query(
+        """
+        SELECT id, uuid, uri, media_type, taken_at, mime_type, file_size,
+               duration_ms, thumbnail_uri, baby_id, note, time_source
+        FROM media_items
+        ORDER BY taken_at DESC, id DESC
+        """
+    )
+    fun getHomeMediaItems(): Flow<List<HomeMediaItemRow>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(mediaItem: MediaItemEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(mediaItems: List<MediaItemEntity>): List<Long>
 
     @Update
     suspend fun update(mediaItem: MediaItemEntity)

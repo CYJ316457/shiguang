@@ -9,7 +9,11 @@ import com.shiguang.baby.domain.model.TimeSource
 
 @Entity(
     tableName = "media_items",
-    indices = [Index(value = ["uuid"], unique = true)]
+    indices = [
+        Index(value = ["uuid"], unique = true),
+        Index(value = ["taken_at"]),
+        Index(value = ["media_type", "taken_at"])
+    ]
 )
 data class MediaItemEntity(
     @PrimaryKey(autoGenerate = true)
