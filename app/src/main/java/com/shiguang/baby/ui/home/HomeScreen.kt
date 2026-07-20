@@ -35,8 +35,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,12 +72,14 @@ fun HomeScreen(
     onNavigateToSettings: () -> Unit,
     onOpenPreview: (Long) -> Unit,
     onOpenShareTimeline: () -> Unit = {},
-    onOpenDayDetail: (String) -> Unit = {},
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory())
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+
+    // 当日媒体弹窗：点击「更多」格时记录 dayKey，非 null 时弹出
+    var dayDialogKey by remember { mutableStateOf<String?>(null) }
 
     val surfaceAlpha by remember {
         derivedStateOf {
@@ -324,13 +328,24 @@ fun HomeScreen(
                                             }
                                         }
                                 ) {
-                                    items(uiState.timelineItems, key = { item ->
-                                        when (item) {
-                                            is TimelineItem.Media -> "media_${item.mediaItem.id}"
-                                            is TimelineItem.DayGroup -> "day_${item.dayKey}"
-                                            is TimelineItem.BirthMarker -> "birth_marker"
+                                    items(
+                                        items = uiState.timelineItems,
+                                        key = { item ->
+                                            when (item) {
+                                                is TimelineItem.Media -> "media_${item.mediaItem.id}"
+                                                is TimelineItem.DayGroup -> "day_${item.dayKey}"
+                                                is TimelineItem.BirthMarker -> "birth_marker"
+                                            }
+                                        },
+                                        // contentType 帮助 LazyColumn 复用同类型 slot，减少滚动时 measure/composition 开销
+                                        contentType = { item ->
+                                            when (item) {
+                                                is TimelineItem.Media -> "media"
+                                                is TimelineItem.DayGroup -> "day"
+                                                is TimelineItem.BirthMarker -> "birth"
+                                            }
                                         }
-                                    }) { item ->
+                                    ) { item ->
                                         when (item) {
                                             is TimelineItem.Media -> {
                                                 TimelineCard(
@@ -377,7 +392,7 @@ fun HomeScreen(
                                                     },
                                                     onClickMore = {
                                                         if (!uiState.selectionMode) {
-                                                            onOpenDayDetail(item.dayKey)
+                                                            dayDialogKey = item.dayKey
                                                         }
                                                     },
                                                     density = uiState.density,
@@ -472,4 +487,36 @@ fun HomeScreen(
         onDismiss = { viewModel.hideMonthIndex() },
         onJump = { viewModel.jumpToMonth(it) }
     )
+
+    // 当日媒体弹窗：展示当天全部媒体
+    dayDialogKey?.let { dayKey ->
+        val dayMediaItems = remember(uiState.timelineItems, dayKey) {
+            viewModel.mediaForDay(dayKey)
+        }
+        val relative = remember(dayMediaItems, uiState.babyInfo) {
+            val first = dayMediaItems.firstOrNull()
+            val birth = uiState.babyInfo?.birthDate
+            if (first != null && birth != null) {
+                com.shiguang.baby.domain.usecase.CalculateRelativeTimeUseCase
+                    .generateRelativeDescription(first.takenAt, birth)
+            } else {
+                dayKey
+            }
+        }
+        DayMediaDialog(
+            dayKey = dayKey,
+            mediaItems = dayMediaItems,
+            relativeDescription = relative,
+            uiState = uiState,
+            onDismiss = { dayDialogKey = null },
+            onOpenPreview = onOpenPreview,
+            onLongPress = viewModel::onLongPressMedia,
+            onDismissMenu = viewModel::dismissMenu,
+            onRequestEdit = viewModel::requestEdit,
+            onRequestDelete = viewModel::requestDelete,
+            onEditSave = { viewModel.saveEditedMedia(it) },
+            onEditDismiss = { viewModel.dismissEdit() },
+            onEditError = { viewModel.showMessage(it) }
+        )
+    }
 }

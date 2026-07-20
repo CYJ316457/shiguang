@@ -1,6 +1,7 @@
 package com.shiguang.baby.ui.upload
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.net.Uri
@@ -34,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,12 +69,17 @@ fun UploadActionSheet(
     onBatchUrisPicked: (List<Uri>) -> Unit,
     onError: (String) -> Unit
 ) {
-    if (!show) return
-
+    // Launcher / remember 必须始终调用，不能放在 if (!show) return 之后，
+    // 否则 show 切换时 Compose 会因 remember 数量变化直接崩溃。
     val context = LocalContext.current
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
     var showRecorder by remember { mutableStateOf(false) }
     var pendingCameraAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val onMediaCapturedState by rememberUpdatedState(onMediaCaptured)
+    val onBatchUrisPickedState by rememberUpdatedState(onBatchUrisPicked)
+    val onErrorState by rememberUpdatedState(onError)
+    val onDismissState by rememberUpdatedState(onDismiss)
 
     fun processMedia(
         sourceUri: Uri,
@@ -91,46 +98,71 @@ fun UploadActionSheet(
                 durationOverrideMs = durationOverrideMs
             )
         ) {
-            is MediaImportHelper.PrepareResult.Success -> onMediaCaptured(result.media)
-            is MediaImportHelper.PrepareResult.Failure -> onError(result.message)
+            is MediaImportHelper.PrepareResult.Success -> onMediaCapturedState(result.media)
+            is MediaImportHelper.PrepareResult.Failure -> onErrorState(result.message)
         }
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        if (success && pendingUri != null) {
-            processMedia(pendingUri!!, defaultMime = "image/jpeg", alreadyInternal = true)
+        val uri = pendingUri
+        if (success && uri != null) {
+            processMedia(uri, defaultMime = "image/jpeg", alreadyInternal = true)
         }
     }
 
-    val galleryImageLauncher = rememberLauncherForActivityResult(
+    val photoPickerAvailable = remember {
+        ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)
+    }
+
+    val galleryImagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(
             maxItems = MediaImportHelper.MAX_BATCH_ITEMS
         )
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
-            onDismiss()
-            onBatchUrisPicked(uris)
+            onDismissState()
+            onBatchUrisPickedState(uris)
         }
     }
 
-    val galleryVideoLauncher = rememberLauncherForActivityResult(
+    val galleryVideoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(
             maxItems = MediaImportHelper.MAX_BATCH_ITEMS
         )
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
-            onDismiss()
-            onBatchUrisPicked(uris)
+            onDismissState()
+            onBatchUrisPickedState(uris)
+        }
+    }
+
+    // 无系统 Photo Picker 时回退到传统多选（GET_CONTENT）
+    val galleryImageFallbackLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            onDismissState()
+            onBatchUrisPickedState(uris.take(MediaImportHelper.MAX_BATCH_ITEMS))
+        }
+    }
+
+    val galleryVideoFallbackLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            onDismissState()
+            onBatchUrisPickedState(uris.take(MediaImportHelper.MAX_BATCH_ITEMS))
         }
     }
 
     val videoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CaptureVideo()
     ) { success ->
-        if (success && pendingUri != null) {
-            processMedia(pendingUri!!, defaultMime = "video/mp4", alreadyInternal = true)
+        val uri = pendingUri
+        if (success && uri != null) {
+            processMedia(uri, defaultMime = "video/mp4", alreadyInternal = true)
         }
     }
 
@@ -140,7 +172,7 @@ fun UploadActionSheet(
         if (granted) {
             pendingCameraAction?.invoke()
         } else {
-            onError("需要相机/录音权限才能继续")
+            onErrorState("需要相机/录音权限才能继续")
         }
         pendingCameraAction = null
     }
@@ -151,71 +183,116 @@ fun UploadActionSheet(
             action()
         } else {
             pendingCameraAction = action
-            permissionLauncher.launch(permission)
+            try {
+                permissionLauncher.launch(permission)
+            } catch (_: ActivityNotFoundException) {
+                pendingCameraAction = null
+                onErrorState("当前设备无法请求权限")
+            }
+        }
+    }
+
+    fun launchSafely(errorMessage: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (_: ActivityNotFoundException) {
+            onErrorState(errorMessage)
+        } catch (e: Exception) {
+            onErrorState(e.message?.takeIf { it.isNotBlank() } ?: errorMessage)
         }
     }
 
     fun launchCameraCapture() {
-        val file = MediaFileHelper.createCaptureFile(context, "IMG", ".jpg")
-        pendingUri = MediaFileHelper.toFileProviderUri(context, file)
-        cameraLauncher.launch(pendingUri!!)
+        launchSafely("当前设备没有可用的相机应用") {
+            val file = MediaFileHelper.createCaptureFile(context, "IMG", ".jpg")
+            val uri = MediaFileHelper.toFileProviderUri(context, file)
+            pendingUri = uri
+            cameraLauncher.launch(uri)
+        }
     }
 
     fun launchVideoCapture() {
-        val file = MediaFileHelper.createCaptureFile(context, "VID", ".mp4")
-        pendingUri = MediaFileHelper.toFileProviderUri(context, file)
-        videoLauncher.launch(pendingUri!!)
+        launchSafely("当前设备没有可用的相机应用") {
+            val file = MediaFileHelper.createCaptureFile(context, "VID", ".mp4")
+            val uri = MediaFileHelper.toFileProviderUri(context, file)
+            pendingUri = uri
+            videoLauncher.launch(uri)
+        }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        tonalElevation = 0.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 32.dp)
-        ) {
-            UploadOption(iconRes = R.drawable.ic_media_photo, label = "拍照") {
-                withPermission(Manifest.permission.CAMERA) { launchCameraCapture() }
-            }
-            HorizontalDivider()
-            UploadOption(iconRes = R.drawable.ic_media_gallery, label = "从相册选照片（可多选）") {
-                galleryImageLauncher.launch(
+    fun launchGalleryImages() {
+        launchSafely("当前设备没有可用的相册/文件选择器") {
+            if (photoPickerAvailable) {
+                galleryImagePickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
+            } else {
+                galleryImageFallbackLauncher.launch("image/*")
             }
-            HorizontalDivider()
-            UploadOption(iconRes = R.drawable.ic_media_video, label = "从相册选视频（可多选）") {
-                galleryVideoLauncher.launch(
+        }
+    }
+
+    fun launchGalleryVideos() {
+        launchSafely("当前设备没有可用的相册/文件选择器") {
+            if (photoPickerAvailable) {
+                galleryVideoPickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
                 )
+            } else {
+                galleryVideoFallbackLauncher.launch("video/*")
             }
-            HorizontalDivider()
-            UploadOption(iconRes = R.drawable.ic_media_video, label = "录制视频") {
-                withPermission(Manifest.permission.CAMERA) { launchVideoCapture() }
-            }
-            HorizontalDivider()
-            UploadOption(iconRes = R.drawable.ic_media_audio, label = "录音") {
-                withPermission(Manifest.permission.RECORD_AUDIO) { showRecorder = true }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Box(
+        }
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    if (show) {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            tonalElevation = 0.dp
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clickable { onDismiss() }
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
+                    .padding(bottom = 32.dp)
             ) {
-                Text(
-                    text = "取消",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                UploadOption(iconRes = R.drawable.ic_media_photo, label = "拍照") {
+                    withPermission(Manifest.permission.CAMERA) { launchCameraCapture() }
+                }
+                HorizontalDivider()
+                UploadOption(iconRes = R.drawable.ic_media_gallery, label = "从相册选照片（可多选）") {
+                    launchGalleryImages()
+                }
+                HorizontalDivider()
+                UploadOption(iconRes = R.drawable.ic_media_video, label = "从相册选视频（可多选）") {
+                    launchGalleryVideos()
+                }
+                HorizontalDivider()
+                UploadOption(iconRes = R.drawable.ic_media_video, label = "录制视频") {
+                    withPermission(Manifest.permission.CAMERA) { launchVideoCapture() }
+                }
+                HorizontalDivider()
+                UploadOption(iconRes = R.drawable.ic_media_audio, label = "录音") {
+                    withPermission(Manifest.permission.RECORD_AUDIO) { showRecorder = true }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clickable { onDismiss() }
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
     }

@@ -9,33 +9,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -43,162 +33,147 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
-import com.shiguang.baby.domain.usecase.CalculateRelativeTimeUseCase
-import com.shiguang.baby.ui.components.MediaTypeIcon
-import com.shiguang.baby.ui.theme.Primary
-import kotlinx.coroutines.flow.receiveAsFlow
 import com.shiguang.baby.ui.components.ActionIcon
 import com.shiguang.baby.ui.components.ActionIcons
+import com.shiguang.baby.ui.components.MediaTypeIcon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 当日全部媒体弹窗：替代原 [DayDetailScreen] 的跳转页。
+ *
+ * 在主页 [HomeScreen] 中点击「更多」格后弹出，展示当天所有媒体（3 列网格），
+ * 保留缩略图点击进预览、长按编辑/删除、删除确认等交互。
+ */
 @Composable
-fun DayDetailScreen(
+fun DayMediaDialog(
     dayKey: String,
-    onBack: () -> Unit,
-    onOpenPreview: (Long) -> Unit,
-    viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory())
-) {
-    val uiState by viewModel.uiState.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val mediaItems: List<MediaItem> = remember(uiState.timelineItems, dayKey) {
-        viewModel.mediaForDay(dayKey)
-    }
-    val relative = remember(mediaItems, uiState.babyInfo) {
-        val first = mediaItems.firstOrNull()
-        val birth = uiState.babyInfo?.birthDate
-        if (first != null && birth != null) {
-            CalculateRelativeTimeUseCase.generateRelativeDescription(first.takenAt, birth)
-        } else {
-            dayKey
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.messageEvent.receiveAsFlow().collect { message ->
-            snackbarHostState.showSnackbar(message)
-        }
-    }
-
-    if (uiState.pendingDeleteMediaId != null) {
-        AlertDialog(
-            onDismissRequest = { viewModel.cancelDelete() },
-            title = { Text("确认删除") },
-            text = { Text("删除后无法恢复，确定要删除这条记录吗？") },
-            confirmButton = {
-                TextButton(onClick = { viewModel.confirmDelete() }) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.cancelDelete() }) {
-                    Text("取消")
-                }
-            }
-        )
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(relative, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "$dayKey · ${mediaItems.size} 条 · 长按可编辑/删除",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
-                        )
-                    }
-                }
-            )
-        },
-        snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState)
-        }
-    ) { paddingValues ->
-        DayDetailBody(
-            paddingValues = paddingValues,
-            mediaItems = mediaItems,
-            uiState = uiState,
-            viewModel = viewModel,
-            onOpenPreview = onOpenPreview
-        )
-    }
-}
-
-@Composable
-private fun DayDetailBody(
-    paddingValues: PaddingValues,
     mediaItems: List<MediaItem>,
+    relativeDescription: String,
     uiState: HomeUiState,
-    viewModel: HomeViewModel,
-    onOpenPreview: (Long) -> Unit
+    onDismiss: () -> Unit,
+    onOpenPreview: (Long) -> Unit,
+    onLongPress: (id: Long, x: Float, y: Float) -> Unit,
+    onDismissMenu: () -> Unit,
+    onRequestEdit: (id: Long) -> Unit,
+    onRequestDelete: (id: Long) -> Unit,
+    onEditSave: (MediaItem) -> Unit,
+    onEditDismiss: () -> Unit,
+    onEditError: (String) -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(paddingValues)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
     ) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            items(
-                items = mediaItems,
-                key = { item -> item.id }
-            ) { item ->
-                DayDetailThumb(
-                    item = item,
-                    longPressedMediaId = uiState.longPressedMediaId,
-                    longPressX = uiState.longPressX,
-                    longPressY = uiState.longPressY,
-                    onLongPress = viewModel::onLongPressMedia,
-                    onDismissMenu = viewModel::dismissMenu,
-                    onRequestEdit = viewModel::requestEdit,
-                    onRequestDelete = viewModel::requestDelete,
-                    onClick = { onOpenPreview(item.id) }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 48.dp)
+                .background(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(20.dp)
                 )
+                .clip(RoundedCornerShape(20.dp))
+        ) {
+            // 标题栏：相对时间 + 日期/条数 + 关闭按钮
+            DayMediaHeader(
+                relativeDescription = relativeDescription,
+                subtitle = "$dayKey · ${mediaItems.size} 条 · 长按可编辑/删除",
+                onClose = onDismiss
+            )
+
+            // 内容区：3 列网格，限定最大高度避免无限测量
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+            ) {
+                items(
+                    items = mediaItems,
+                    key = { item -> item.id }
+                ) { item ->
+                    DayMediaThumb(
+                        item = item,
+                        longPressedMediaId = uiState.longPressedMediaId,
+                        longPressX = uiState.longPressX,
+                        longPressY = uiState.longPressY,
+                        onLongPress = onLongPress,
+                        onDismissMenu = onDismissMenu,
+                        onRequestEdit = onRequestEdit,
+                        onRequestDelete = onRequestDelete,
+                        onClick = { onOpenPreview(item.id) }
+                    )
+                }
             }
         }
 
+        // 编辑 sheet（与原 DayDetailScreen 一致，挂在弹窗外层）
         val editing = uiState.editingMediaItem
         if (editing != null) {
             EditMediaSheet(
                 mediaItem = editing,
-                onDismiss = { viewModel.dismissEdit() },
-                onSave = { updated -> viewModel.saveEditedMedia(updated) },
-                onError = { viewModel.showMessage(it) }
+                onDismiss = onEditDismiss,
+                onSave = onEditSave,
+                onError = onEditError
             )
         }
     }
 }
 
 @Composable
-private fun DayDetailThumb(
+private fun DayMediaHeader(
+    relativeDescription: String,
+    subtitle: String,
+    onClose: () -> Unit
+) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = relativeDescription,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        IconButton(onClick = onClose) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = "关闭"
+            )
+        }
+    }
+}
+
+@Composable
+private fun DayMediaThumb(
     item: MediaItem,
     longPressedMediaId: Long?,
     longPressX: Float?,
@@ -229,7 +204,7 @@ private fun DayDetailThumb(
                 )
             }
     ) {
-        DayDetailThumbContent(item = item)
+        DayMediaThumbContent(item = item)
 
         val menuOffset = with(localDensity) {
             DpOffset(
@@ -273,11 +248,15 @@ private fun DayDetailThumb(
 }
 
 @Composable
-private fun BoxScope.DayDetailThumbContent(item: MediaItem) {
+private fun BoxScope.DayMediaThumbContent(item: MediaItem) {
     when (item.mediaType) {
         MediaType.PHOTO, MediaType.VIDEO -> {
             AsyncImage(
-                model = mediaThumbnailModel(LocalContext.current, item),
+                model = rememberMediaThumbnailModel(
+                    mediaItem = item,
+                    displayHeight = 120.dp,
+                    widthMultiplier = 1f
+                ),
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop

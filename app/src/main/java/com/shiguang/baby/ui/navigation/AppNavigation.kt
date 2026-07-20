@@ -10,7 +10,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.shiguang.baby.ui.home.DayDetailScreen
 import com.shiguang.baby.ui.home.HomeScreen
 import com.shiguang.baby.ui.home.HomeViewModel
 import com.shiguang.baby.ui.preview.MediaPreviewScreen
@@ -27,11 +26,9 @@ object Routes {
     const val AVATAR_PICKER = "avatarPicker"
     const val PREVIEW = "preview/{mediaId}"
     const val SHARE_TIMELINE = "shareTimeline"
-    const val DAY_DETAIL = "day/{dayKey}"
     const val BAIDU_SYNC = "baiduSync"
 
     fun preview(mediaId: Long) = "preview/$mediaId"
-    fun dayDetail(dayKey: String) = "day/$dayKey"
 }
 
 @Composable
@@ -76,9 +73,6 @@ fun AppNavigation() {
                 },
                 onOpenShareTimeline = {
                     navController.navigate(Routes.SHARE_TIMELINE)
-                },
-                onOpenDayDetail = { dayKey ->
-                    navController.navigate(Routes.dayDetail(dayKey))
                 }
             )
         }
@@ -140,21 +134,6 @@ fun AppNavigation() {
 
         composable(Routes.BAIDU_SYNC) {
             BaiduSyncScreen(onBack = { navController.popBackStack() })
-        }
-
-        composable(
-            route = Routes.DAY_DETAIL,
-            arguments = listOf(navArgument("dayKey") { type = NavType.StringType })
-        ) { entry ->
-            val dayKey = entry.arguments?.getString("dayKey") ?: return@composable
-            DayDetailScreen(
-                dayKey = dayKey,
-                onBack = { navController.popBackStack() },
-                onOpenPreview = { mediaId ->
-                    navController.navigate(Routes.preview(mediaId))
-                },
-                viewModel = homeViewModel
-            )
         }
     }
 }
