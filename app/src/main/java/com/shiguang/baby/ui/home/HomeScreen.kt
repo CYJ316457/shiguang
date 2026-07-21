@@ -32,12 +32,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -49,13 +49,15 @@ import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.shiguang.baby.domain.model.TimelineDensity
+import com.shiguang.baby.domain.model.TimelineDensity.Companion.toScale
 import com.shiguang.baby.domain.model.TimelineItem
 import com.shiguang.baby.ui.components.ShiGuangTopBar
 import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
 import com.shiguang.baby.ui.upload.UploadActionSheet
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlin.math.abs
 import androidx.compose.foundation.Image
@@ -73,7 +75,7 @@ fun HomeScreen(
     onOpenDayDetail: (String) -> Unit = {},
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory())
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
 
@@ -95,17 +97,8 @@ fun HomeScreen(
         }
     }
 
-    // 用 updated state，避免闭包读到旧 isPinching
-    val isPinching by rememberUpdatedState(uiState.isPinching)
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .distinctUntilChanged()
-            .collect { scrolling ->
-                if (!scrolling && isPinching) {
-                    viewModel.commitDensityFromScale()
-                }
-            }
-    }
+    var pinchScale by remember(uiState.density) { mutableFloatStateOf(uiState.density.toScale()) }
+    var isPinching by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.scrollToIndex) {
         val index = uiState.scrollToIndex ?: return@LaunchedEffect
@@ -284,7 +277,7 @@ fun HomeScreen(
                                     // 仅双指时消费缩放，单指下拉/滚动交给 PullToRefresh + LazyColumn
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .pointerInput(Unit) {
+                                        .pointerInput(uiState.density) {
                                             awaitEachGesture {
                                                 awaitFirstDown(requireUnconsumed = false)
                                                 var zoom = 1f
@@ -310,7 +303,8 @@ fun HomeScreen(
                                                             zoomChange != 1f &&
                                                             event.changes.size >= 2
                                                         ) {
-                                                            viewModel.onPinchZoom(zoomChange)
+                                                            pinchScale = (pinchScale * zoomChange).coerceIn(0.4f, 2.0f)
+                                                            isPinching = true
                                                             event.changes.fastForEach {
                                                                 if (it.positionChanged()) it.consume()
                                                             }
@@ -318,19 +312,32 @@ fun HomeScreen(
                                                     }
                                                 } while (event.changes.fastAny { it.pressed })
 
-                                                if (pastTouchSlop) {
-                                                    viewModel.commitDensityFromScale()
+                                                if (pastTouchSlop && isPinching) {
+                                                    val density = TimelineDensity.fromScale(pinchScale)
+                                                    pinchScale = density.toScale()
+                                                    isPinching = false
+                                                    viewModel.commitDensity(density)
                                                 }
                                             }
                                         }
                                 ) {
-                                    items(uiState.timelineItems, key = { item ->
-                                        when (item) {
-                                            is TimelineItem.Media -> "media_${item.mediaItem.id}"
-                                            is TimelineItem.DayGroup -> "day_${item.dayKey}"
-                                            is TimelineItem.BirthMarker -> "birth_marker"
+                                    items(
+                                        items = uiState.timelineItems,
+                                        key = { item ->
+                                            when (item) {
+                                                is TimelineItem.Media -> "media_${item.mediaItem.id}"
+                                                is TimelineItem.DayGroup -> "day_${item.dayKey}"
+                                                is TimelineItem.BirthMarker -> "birth_marker"
+                                            }
+                                        },
+                                        contentType = { item ->
+                                            when (item) {
+                                                is TimelineItem.Media -> "timeline_media"
+                                                is TimelineItem.DayGroup -> "timeline_day_group"
+                                                is TimelineItem.BirthMarker -> "timeline_birth_marker"
+                                            }
                                         }
-                                    }) { item ->
+                                    ) { item ->
                                         when (item) {
                                             is TimelineItem.Media -> {
                                                 TimelineCard(
@@ -352,7 +359,7 @@ fun HomeScreen(
                                                         }
                                                     },
                                                     density = uiState.density,
-                                                    enableLongPress = !uiState.isPinching,
+                                                    enableLongPress = !isPinching,
                                                     selectionMode = uiState.selectionMode,
                                                     isSelected = uiState.selectedIds.contains(item.mediaItem.id)
                                                 )
@@ -381,7 +388,7 @@ fun HomeScreen(
                                                         }
                                                     },
                                                     density = uiState.density,
-                                                    enableLongPress = !uiState.isPinching,
+                                                    enableLongPress = !isPinching,
                                                     selectionMode = uiState.selectionMode,
                                                     selectedIds = uiState.selectedIds
                                                 )

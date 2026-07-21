@@ -35,7 +35,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -47,11 +46,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.shiguang.baby.domain.model.MediaItem
@@ -71,7 +70,7 @@ fun DayDetailScreen(
     onOpenPreview: (Long) -> Unit,
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory())
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val mediaItems: List<MediaItem> = remember(uiState.timelineItems, dayKey) {
         viewModel.mediaForDay(dayKey)
@@ -169,7 +168,8 @@ private fun DayDetailBody(
         ) {
             items(
                 items = mediaItems,
-                key = { item -> item.id }
+                key = { item -> item.id },
+                contentType = { "day_detail_media" }
             ) { item ->
                 DayDetailThumb(
                     item = item,
@@ -277,7 +277,7 @@ private fun BoxScope.DayDetailThumbContent(item: MediaItem) {
     when (item.mediaType) {
         MediaType.PHOTO, MediaType.VIDEO -> {
             AsyncImage(
-                model = mediaThumbnailModel(LocalContext.current, item),
+                model = rememberMediaThumbnailModel(item),
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop

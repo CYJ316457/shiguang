@@ -238,7 +238,7 @@ private fun MediaThumb(
         when (item.mediaType) {
             MediaType.PHOTO, MediaType.VIDEO -> {
                 AsyncImage(
-                    model = mediaThumbnailModel(LocalContext.current, item),
+                    model = rememberMediaThumbnailModel(item),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

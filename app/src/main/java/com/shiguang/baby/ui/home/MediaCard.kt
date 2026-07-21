@@ -87,7 +87,7 @@ fun MediaCard(
                             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                     ) {
                         AsyncImage(
-                            model = mediaThumbnailModel(LocalContext.current, mediaItem),
+                            model = rememberMediaThumbnailModel(mediaItem),
                             contentDescription = null,
                             modifier = Modifier
                                 .fillMaxWidth()
