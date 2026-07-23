@@ -141,22 +141,13 @@ fun MediaPreviewScreen(
     // 全屏状态只负责切换方向和系统栏；不能把它作为 DisposableEffect key，
     // 否则每次进入全屏都会先执行旧 effect 的竖屏清理，造成方向请求互相竞争。
     LaunchedEffect(activity, isFullscreen) {
-        if (isFullscreen) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            insetsController?.hide(WindowInsetsCompat.Type.systemBars())
-            insetsController?.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        } else {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            insetsController?.show(WindowInsetsCompat.Type.systemBars())
-        }
+        applyFullscreenChrome(activity, insetsController, isFullscreen)
     }
 
     // 仅在真正离开预览页时恢复界面，横竖屏配置变化不会触发这一清理。
     DisposableEffect(activity, view) {
         onDispose {
-            insetsController?.show(WindowInsetsCompat.Type.systemBars())
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            applyFullscreenChrome(activity, insetsController, fullscreen = false)
         }
     }
 
@@ -459,37 +450,47 @@ private fun MediaPlayerBox(
 
     DisposableEffect(lifecycleOwner, player) {
         var resumeAfterLifecyclePause = false
+        var released = false
+        fun releaseOnce() {
+            if (released) return
+            released = true
+            playerViewRef[0]?.let { view ->
+                unbindPlayerControls(view, player)
+                view.player = null
+                playerViewRef[0] = null
+            }
+            try {
+                player.pause()
+                player.clearMediaItems()
+                player.release()
+            } catch (_: Exception) {
+            }
+        }
+
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    resumeAfterLifecyclePause = player.playWhenReady
+                    // 仅系统切后台时记录续播；用户已暂停则回前台保持暂停
+                    resumeAfterLifecyclePause = player.isPlaying || player.playWhenReady
+                    if (!player.isPlaying && !player.playWhenReady) {
+                        resumeAfterLifecyclePause = false
+                    }
                     player.pause()
                 }
                 Lifecycle.Event.ON_RESUME -> {
-                    if (resumeAfterLifecyclePause) {
+                    if (resumeAfterLifecyclePause && !released) {
                         player.play()
                         resumeAfterLifecyclePause = false
                     }
                 }
-                Lifecycle.Event.ON_STOP -> Unit
-                Lifecycle.Event.ON_DESTROY -> {
-                    playerViewRef[0]?.player = null
-                    player.release()
-                }
+                Lifecycle.Event.ON_DESTROY -> releaseOnce()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            playerViewRef[0]?.let { view ->
-                unbindPlayerControls(view, player)
-                view.player = null
-                playerViewRef[0] = null
-            }
-            player.pause()
-            player.clearMediaItems()
-            player.release()
+            releaseOnce()
         }
     }
 
@@ -622,7 +623,12 @@ private fun bindPlayerControls(
         if (showVideoExtras) android.view.View.VISIBLE else android.view.View.GONE
 
     playPauseBtn?.setOnClickListener {
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.isPlaying) {
+            player.pause()
+            player.playWhenReady = false
+        } else {
+            player.play()
+        }
         playerView.showController()
         updatePlayPauseIcons(playerView, player.isPlaying || player.playWhenReady)
     }
@@ -684,6 +690,23 @@ private fun unbindPlayerControls(playerView: PlayerView, player: ExoPlayer) {
         playerView.setTag(TAG_PLAYER_LISTENER, null)
     }
     playerView.setTag(TAG_FULLSCREEN_CB, null)
+}
+
+private fun applyFullscreenChrome(
+    activity: Activity?,
+    insetsController: WindowInsetsControllerCompat?,
+    fullscreen: Boolean
+) {
+    if (activity == null) return
+    if (fullscreen) {
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        insetsController?.hide(WindowInsetsCompat.Type.systemBars())
+        insetsController?.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    } else {
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        insetsController?.show(WindowInsetsCompat.Type.systemBars())
+    }
 }
 
 private fun updatePlayPauseIcons(playerView: PlayerView, playing: Boolean) {
