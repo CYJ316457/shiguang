@@ -191,6 +191,19 @@ object MediaFileHelper {
     }
 
     /**
+     * 删除拍照/录像/录音产生的内部文件。
+     * 仅允许删除 filesDir 或 cacheDir 下的文件，避免误删外部 URI。
+     */
+    fun deleteCaptureUri(context: Context, uri: Uri?) {
+        if (uri == null) return
+        deleteInternalUri(context, uri.toString())
+    }
+
+    fun deleteCaptureUriString(context: Context, uriString: String?) {
+        deleteInternalUri(context, uriString)
+    }
+
+    /**
      * 兼容早期测试数据写入的 /files/Pictures/... URI，统一回到当前 FileProvider 映射。
      */
     fun readableUri(context: Context, uriString: String): Uri {

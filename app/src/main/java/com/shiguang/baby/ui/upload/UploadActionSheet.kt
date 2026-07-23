@@ -99,7 +99,12 @@ fun UploadActionSheet(
             )
         ) {
             is MediaImportHelper.PrepareResult.Success -> onMediaCapturedState(result.media)
-            is MediaImportHelper.PrepareResult.Failure -> onErrorState(result.message)
+            is MediaImportHelper.PrepareResult.Failure -> {
+                if (alreadyInternal) {
+                    MediaFileHelper.deleteCaptureUri(context, sourceUri)
+                }
+                onErrorState(result.message)
+            }
         }
     }
 
@@ -107,8 +112,11 @@ fun UploadActionSheet(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
         val uri = pendingUri
+        pendingUri = null
         if (success && uri != null) {
             processMedia(uri, defaultMime = "image/jpeg", alreadyInternal = true)
+        } else {
+            MediaFileHelper.deleteCaptureUri(context, uri)
         }
     }
 
@@ -161,8 +169,11 @@ fun UploadActionSheet(
         contract = ActivityResultContracts.CaptureVideo()
     ) { success ->
         val uri = pendingUri
+        pendingUri = null
         if (success && uri != null) {
             processMedia(uri, defaultMime = "video/mp4", alreadyInternal = true)
+        } else {
+            MediaFileHelper.deleteCaptureUri(context, uri)
         }
     }
 
@@ -354,6 +365,9 @@ private fun AudioRecordDialog(
     var startedAt by remember { mutableLongStateOf(0L) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var outputFile by remember { mutableStateOf<File?>(null) }
+    val recorderRef = remember { arrayOfNulls<MediaRecorder>(1) }
+    val outputFileRef = remember { arrayOfNulls<File>(1) }
+    val committedRef = remember { booleanArrayOf(false) }
 
     fun stopInternal(save: Boolean) {
         val rec = recorder
@@ -368,8 +382,10 @@ private fun AudioRecordDialog(
         } catch (_: Exception) {
         }
         recorder = null
+        recorderRef[0] = null
         isRecording = false
         if (save && file != null && file.exists() && file.length() > 0) {
+            committedRef[0] = true
             onRecorded(file, duration)
         } else {
             file?.delete()
@@ -377,12 +393,15 @@ private fun AudioRecordDialog(
             else onDismiss()
         }
         outputFile = null
+        outputFileRef[0] = null
     }
 
     fun startRecording() {
         try {
             val file = MediaFileHelper.createCaptureFile(context, "AUD", ".m4a")
             outputFile = file
+            outputFileRef[0] = file
+            committedRef[0] = false
             val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
             } else {
@@ -396,9 +415,13 @@ private fun AudioRecordDialog(
             mediaRecorder.prepare()
             mediaRecorder.start()
             recorder = mediaRecorder
+            recorderRef[0] = mediaRecorder
             startedAt = System.currentTimeMillis()
             isRecording = true
         } catch (_: Exception) {
+            outputFileRef[0]?.delete()
+            outputFile = null
+            outputFileRef[0] = null
             onError("无法启动录音")
         }
     }
@@ -406,9 +429,14 @@ private fun AudioRecordDialog(
     DisposableEffect(Unit) {
         onDispose {
             try {
-                recorder?.release()
+                recorderRef[0]?.release()
             } catch (_: Exception) {
             }
+            if (!committedRef[0]) {
+                outputFileRef[0]?.delete()
+            }
+            recorderRef[0] = null
+            outputFileRef[0] = null
         }
     }
 

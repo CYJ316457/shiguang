@@ -436,15 +436,29 @@ class HomeViewModel(
         viewModelScope.launch {
             val babyInfo = babyRepository.getBabyInfoOnce()
             if (babyInfo == null) {
+                MediaFileHelper.deleteCaptureUriString(appContext, captured.uri)
                 messageEvent.trySend("请先完善宝宝信息")
                 return@launch
             }
             if (captured.takenAt > System.currentTimeMillis() + 60_000) {
+                MediaFileHelper.deleteCaptureUriString(appContext, captured.uri)
                 messageEvent.trySend("拍摄时间不能是未来时间")
                 return@launch
             }
-            insertCaptured(captured, babyInfo.id)
-            hideUploadSheet()
+            try {
+                insertCaptured(captured, babyInfo.id)
+                hideUploadSheet()
+                messageEvent.trySend(
+                    when (captured.mediaType) {
+                        MediaType.PHOTO -> "照片已添加"
+                        MediaType.VIDEO -> "视频已添加"
+                        MediaType.AUDIO -> "音频已添加"
+                    }
+                )
+            } catch (_: Exception) {
+                MediaFileHelper.deleteCaptureUriString(appContext, captured.uri)
+                messageEvent.trySend("保存失败，请重试")
+            }
         }
     }
 
