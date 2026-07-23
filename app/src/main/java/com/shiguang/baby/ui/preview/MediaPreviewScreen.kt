@@ -133,33 +133,30 @@ fun MediaPreviewScreen(
         }
     }
 
-    // 全屏：隐藏系统栏 + 强制横屏；退出时恢复竖屏
-    DisposableEffect(isFullscreen) {
-        val activity = context.findActivity()
-        val window = activity?.window
-        val controller = if (window != null) {
-            WindowCompat.getInsetsController(window, view)
+    val activity = context.findActivity()
+    val insetsController = activity?.window?.let { window ->
+        WindowCompat.getInsetsController(window, view)
+    }
+
+    // 全屏状态只负责切换方向和系统栏；不能把它作为 DisposableEffect key，
+    // 否则每次进入全屏都会先执行旧 effect 的竖屏清理，造成方向请求互相竞争。
+    LaunchedEffect(activity, isFullscreen) {
+        if (isFullscreen) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            insetsController?.hide(WindowInsetsCompat.Type.systemBars())
+            insetsController?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         } else {
-            null
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
         }
-        val previousOrientation =
-            activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
 
-        if (activity != null) {
-            if (isFullscreen) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                controller?.hide(WindowInsetsCompat.Type.systemBars())
-                controller?.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            } else {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                controller?.show(WindowInsetsCompat.Type.systemBars())
-            }
-        }
-
+    // 仅在真正离开预览页时恢复界面，横竖屏配置变化不会触发这一清理。
+    DisposableEffect(activity, view) {
         onDispose {
-            controller?.show(WindowInsetsCompat.Type.systemBars())
-            activity?.requestedOrientation = previousOrientation
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
 
@@ -461,11 +458,20 @@ private fun MediaPlayerBox(
     }
 
     DisposableEffect(lifecycleOwner, player) {
+        var resumeAfterLifecyclePause = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> player.pause()
-                Lifecycle.Event.ON_RESUME -> Unit
-                Lifecycle.Event.ON_STOP -> player.pause()
+                Lifecycle.Event.ON_PAUSE -> {
+                    resumeAfterLifecyclePause = player.playWhenReady
+                    player.pause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (resumeAfterLifecyclePause) {
+                        player.play()
+                        resumeAfterLifecyclePause = false
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> Unit
                 Lifecycle.Event.ON_DESTROY -> {
                     playerViewRef[0]?.player = null
                     player.release()
@@ -477,6 +483,7 @@ private fun MediaPlayerBox(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             playerViewRef[0]?.let { view ->
+                unbindPlayerControls(view, player)
                 view.player = null
                 playerViewRef[0] = null
             }
@@ -503,7 +510,7 @@ private fun MediaPlayerBox(
                         player = player,
                         isFullscreen = isFullscreen,
                         onFullscreenChange = onFullscreenChange,
-                        showFullscreenButton = false
+                        showVideoExtras = false
                     ).also { playerViewRef[0] = it }
                 },
                 update = { view ->
@@ -514,10 +521,11 @@ private fun MediaPlayerBox(
                         player = player,
                         isFullscreen = isFullscreen,
                         onFullscreenChange = onFullscreenChange,
-                        showFullscreenButton = false
+                        showVideoExtras = false
                     )
                 },
                 onRelease = { view ->
+                    unbindPlayerControls(view, player)
                     if (playerViewRef[0] === view) playerViewRef[0] = null
                     view.player = null
                 },
@@ -534,7 +542,7 @@ private fun MediaPlayerBox(
                     player = player,
                     isFullscreen = isFullscreen,
                     onFullscreenChange = onFullscreenChange,
-                    showFullscreenButton = true
+                    showVideoExtras = true
                 ).also { playerViewRef[0] = it }
             },
             update = { view ->
@@ -550,10 +558,11 @@ private fun MediaPlayerBox(
                     player = player,
                     isFullscreen = isFullscreen,
                     onFullscreenChange = onFullscreenChange,
-                    showFullscreenButton = true
+                    showVideoExtras = true
                 )
             },
             onRelease = { view ->
+                unbindPlayerControls(view, player)
                 if (playerViewRef[0] === view) playerViewRef[0] = null
                 view.player = null
             },
@@ -568,7 +577,7 @@ private fun createPlayerView(
     player: ExoPlayer,
     isFullscreen: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
-    showFullscreenButton: Boolean
+    showVideoExtras: Boolean
 ): PlayerView {
     return (android.view.LayoutInflater.from(context)
         .inflate(R.layout.player_view, null) as PlayerView).apply {
@@ -587,64 +596,122 @@ private fun createPlayerView(
             player = player,
             isFullscreen = isFullscreen,
             onFullscreenChange = onFullscreenChange,
-            showFullscreenButton = showFullscreenButton
+            showVideoExtras = showVideoExtras
         )
     }
 }
+
+private const val TAG_PLAYER_LISTENER = 0x51A60001
+private const val TAG_FULLSCREEN_CB = 0x51A60002
 
 private fun bindPlayerControls(
     playerView: PlayerView,
     player: ExoPlayer,
     isFullscreen: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
-    showFullscreenButton: Boolean
+    showVideoExtras: Boolean
 ) {
-    // 底部全屏按钮（去掉顶部/悬浮全屏按钮）
-    playerView.setFullscreenButtonClickListener { entering ->
-        onFullscreenChange(entering)
-    }
-    // 同步全屏按钮状态
-    try {
-        val method = PlayerView::class.java.getMethod(
-            "setFullscreenButtonState",
-            Boolean::class.javaPrimitiveType
-        )
-        method.invoke(playerView, isFullscreen)
-    } catch (_: Throwable) {
-        // API 兼容：部分版本无此方法，忽略
+    val playPauseBtn = playerView.findViewById<ImageButton?>(R.id.btn_play_pause)
+    val muteBtn = playerView.findViewById<ImageButton?>(R.id.btn_mute)
+    val fullscreenBtn = playerView.findViewById<ImageButton?>(R.id.btn_fullscreen)
+
+    // 音频预览隐藏静音/全屏
+    muteBtn?.visibility =
+        if (showVideoExtras) android.view.View.VISIBLE else android.view.View.GONE
+    fullscreenBtn?.visibility =
+        if (showVideoExtras) android.view.View.VISIBLE else android.view.View.GONE
+
+    playPauseBtn?.setOnClickListener {
+        if (player.isPlaying) player.pause() else player.play()
+        playerView.showController()
+        updatePlayPauseIcons(playerView, player.isPlaying || player.playWhenReady)
     }
 
-    val muteBtn = playerView.findViewById<ImageButton?>(R.id.btn_mute)
-    muteBtn?.visibility = if (showFullscreenButton) android.view.View.VISIBLE else android.view.View.GONE
     muteBtn?.setOnClickListener {
         val muted = player.volume > 0f
         player.volume = if (muted) 0f else 1f
         updateMuteIcon(muteBtn, player.volume <= 0f)
-    }
-    if (muteBtn != null) {
-        updateMuteIcon(muteBtn, player.volume <= 0f)
+        playerView.showController()
     }
 
-    val fsBtn = playerView.findViewById<ImageButton?>(androidx.media3.ui.R.id.exo_fullscreen)
-    fsBtn?.visibility = if (showFullscreenButton) android.view.View.VISIBLE else android.view.View.GONE
+    // 用 tag 保存最新回调，避免重复 setOnClickListener 时闭包陈旧，同时不堆监听器
+    playerView.setTag(TAG_FULLSCREEN_CB, onFullscreenChange)
+    fullscreenBtn?.setOnClickListener {
+        val current = playerView.getTag(TAG_FULLSCREEN_CB) as? ((Boolean) -> Unit)
+        // tag=true 表示当前已全屏
+        val entering = fullscreenBtn.tag != true
+        current?.invoke(entering)
+        playerView.showController()
+    }
+    // 同步全屏图标；tag=true 表示当前已全屏
+    fullscreenBtn?.tag = isFullscreen
+    updateFullscreenIcon(fullscreenBtn, isFullscreen)
+    updateMuteIcon(muteBtn, player.volume <= 0f)
+    updatePlayPauseIcons(playerView, player.isPlaying || player.playWhenReady)
 
-    // 音量变化时同步图标
-    player.addListener(object : Player.Listener {
-        override fun onVolumeChanged(volume: Float) {
-            if (muteBtn != null) updateMuteIcon(muteBtn, volume <= 0f)
+    // 只挂一次 Player.Listener，避免 update 重复 addListener
+    @Suppress("UNCHECKED_CAST")
+    var listener = playerView.getTag(TAG_PLAYER_LISTENER) as? Player.Listener
+    if (listener == null) {
+        listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updatePlayPauseIcons(playerView, isPlaying || player.playWhenReady)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                updatePlayPauseIcons(playerView, player.isPlaying || player.playWhenReady)
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                updatePlayPauseIcons(playerView, player.isPlaying || playWhenReady)
+            }
+
+            override fun onVolumeChanged(volume: Float) {
+                val btn = playerView.findViewById<ImageButton?>(R.id.btn_mute)
+                updateMuteIcon(btn, volume <= 0f)
+            }
         }
-    })
+        player.addListener(listener)
+        playerView.setTag(TAG_PLAYER_LISTENER, listener)
+    }
 }
 
-private fun updateMuteIcon(button: ImageButton, muted: Boolean) {
+private fun unbindPlayerControls(playerView: PlayerView, player: ExoPlayer) {
+    @Suppress("UNCHECKED_CAST")
+    val listener = playerView.getTag(TAG_PLAYER_LISTENER) as? Player.Listener
+    if (listener != null) {
+        player.removeListener(listener)
+        playerView.setTag(TAG_PLAYER_LISTENER, null)
+    }
+    playerView.setTag(TAG_FULLSCREEN_CB, null)
+}
+
+private fun updatePlayPauseIcons(playerView: PlayerView, playing: Boolean) {
+    val bottom = playerView.findViewById<ImageButton?>(R.id.btn_play_pause)
+    val center = playerView.findViewById<ImageButton?>(androidx.media3.ui.R.id.exo_play_pause)
+    val icon = if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play
+    val desc = if (playing) "暂停" else "播放"
+    bottom?.setImageResource(icon)
+    bottom?.contentDescription = desc
+    // 中心按钮尽量同步（Media3 也会自己更新，这里兜底）
+    center?.setImageResource(icon)
+    center?.contentDescription = desc
+}
+
+private fun updateMuteIcon(button: ImageButton?, muted: Boolean) {
+    if (button == null) return
     button.setImageResource(
-        if (muted) {
-            android.R.drawable.ic_lock_silent_mode
-        } else {
-            android.R.drawable.ic_lock_silent_mode_off
-        }
+        if (muted) R.drawable.ic_player_volume_off else R.drawable.ic_player_volume_on
     )
     button.contentDescription = if (muted) "取消静音" else "静音"
+}
+
+private fun updateFullscreenIcon(button: ImageButton?, fullscreen: Boolean) {
+    if (button == null) return
+    button.setImageResource(
+        if (fullscreen) R.drawable.ic_player_fullscreen_exit else R.drawable.ic_player_fullscreen
+    )
+    button.contentDescription = if (fullscreen) "退出全屏" else "全屏"
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

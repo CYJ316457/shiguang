@@ -1,37 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 商用风格底部控制条：播放/暂停 + 进度 + 时间 + 静音 + 全屏 -->
+<!-- 商用风格：底部 播放/暂停 · 进度 · 时间 · 静音 · 全屏；3 秒无操作渐隐 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:layoutDirection="ltr">
 
-    <!-- 中间大播放/暂停（点击视频区域时显示） -->
+    <!-- 中间轻触播放/暂停（可选辅助） -->
     <ImageButton
         android:id="@id/exo_play_pause"
-        style="@style/ExoStyledControls.Button.Center.PlayPause"
+        android:layout_width="64dp"
+        android:layout_height="64dp"
         android:layout_gravity="center"
         android:background="@android:color/transparent"
-        android:contentDescription="@string/exo_controls_play_description" />
+        android:contentDescription="@string/exo_controls_play_description"
+        android:padding="12dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_player_play" />
 
-    <!-- 底部渐变控制栏 -->
+    <!-- 底部控制栏 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:background="@drawable/player_controls_scrim"
-        android:gravity="center_vertical"
         android:orientation="vertical"
-        android:paddingStart="10dp"
-        android:paddingTop="32dp"
-        android:paddingEnd="6dp"
+        android:paddingStart="8dp"
+        android:paddingTop="36dp"
+        android:paddingEnd="8dp"
         android:paddingBottom="10dp">
 
         <androidx.media3.ui.DefaultTimeBar
             android:id="@id/exo_progress"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="4dp"
+            android:layout_height="26dp"
+            android:layout_marginBottom="2dp"
             app:bar_height="3dp"
             app:buffered_color="#66FFFFFF"
             app:played_color="#FF7C8C"
@@ -39,21 +42,34 @@
             app:scrubber_disabled_size="0dp"
             app:scrubber_dragged_size="16dp"
             app:scrubber_enabled_size="12dp"
+            app:touch_target_height="26dp"
             app:unplayed_color="#33FFFFFF" />
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="44dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
+
+            <!-- 底部播放/暂停：与中心按钮共用 id 时 Media3 只绑一个，故用独立按钮 + 代码联动 -->
+            <ImageButton
+                android:id="@+id/btn_play_pause"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/exo_controls_play_description"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_player_play" />
 
             <TextView
                 android:id="@id/exo_position"
                 style="@style/ExoStyledControls.TimeText.Position"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:textColor="#FFFFFF" />
+                android:layout_marginStart="2dp"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -68,7 +84,8 @@
                 style="@style/ExoStyledControls.TimeText.Duration"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="#B3FFFFFF" />
+                android:textColor="#B3FFFFFF"
+                android:textSize="12sp" />
 
             <View
                 android:layout_width="0dp"
@@ -83,17 +100,17 @@
                 android:contentDescription="静音"
                 android:padding="8dp"
                 android:scaleType="fitCenter"
-                android:src="@android:drawable/ic_lock_silent_mode_off" />
+                android:src="@drawable/ic_player_volume_on" />
 
             <ImageButton
-                android:id="@id/exo_fullscreen"
-                style="@style/ExoStyledControls.Button.Bottom.FullScreen"
+                android:id="@+id/btn_fullscreen"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/exo_controls_fullscreen_enter_description"
                 android:padding="8dp"
-                android:scaleType="fitCenter" />
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_player_fullscreen" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
