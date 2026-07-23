@@ -3,5 +3,6 @@
     <files-path name="pictures" path="Pictures/" />
     <files-path name="movies" path="Movies/" />
     <files-path name="music" path="Music/" />
-    <cache-path name="cache" path="/" />
+    <!-- Only share exports are exposed from cache; never expose cache root -->
+    <cache-path name="share" path="share/" />
 </paths>

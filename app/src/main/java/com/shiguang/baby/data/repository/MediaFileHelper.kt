@@ -232,6 +232,8 @@ object MediaFileHelper {
                         "pictures" -> File(context.filesDir, "Pictures/$relative")
                         "movies" -> File(context.filesDir, "Movies/$relative")
                         "music" -> File(context.filesDir, "Music/$relative")
+                        // share = current FileProvider name; cache kept for legacy URIs
+                        "share" -> File(context.cacheDir, "share/$relative")
                         "cache" -> File(context.cacheDir, relative)
                         else -> null
                     }
