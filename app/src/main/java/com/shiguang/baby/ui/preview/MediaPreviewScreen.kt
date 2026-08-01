@@ -65,6 +65,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -409,17 +411,27 @@ private fun MediaPlayerBox(
     val playerViewRef = remember { arrayOfNulls<PlayerView>(1) }
     val playbackUri = remember(uri) { MediaFileHelper.readableUri(context, uri) }
     val player = remember(playbackUri, mimeType) {
-        ExoPlayer.Builder(context).build().apply {
-            val mediaItem = ExoMediaItem.Builder()
-                .setUri(playbackUri)
-                .apply {
-                    if (mimeType.isNotBlank()) setMimeType(mimeType)
-                }
-                .build()
-            setMediaItem(mediaItem)
-            prepare()
-            playWhenReady = true
-        }
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(
+                if (isAudio) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE
+            )
+            .build()
+        ExoPlayer.Builder(context)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .apply {
+                val mediaItem = ExoMediaItem.Builder()
+                    .setUri(playbackUri)
+                    .apply {
+                        if (mimeType.isNotBlank()) setMimeType(mimeType)
+                    }
+                    .build()
+                setMediaItem(mediaItem)
+                prepare()
+                playWhenReady = true
+            }
     }
 
     DisposableEffect(lifecycleOwner, player) {
@@ -597,6 +609,7 @@ private fun createPlayerView(
 private const val TAG_PLAYER_LISTENER = 0x51A60001
 private const val TAG_CONTROL_CALLBACKS = 0x51A60002
 private const val TAG_TOUCH_LISTENER_BOUND = 0x51A60003
+private const val TAG_BOUND_PLAYER = 0x51A60004
 
 private data class PlayerControlCallbacks(
     val onFullscreenChange: (Boolean) -> Unit,
@@ -616,6 +629,13 @@ private fun bindPlayerControls(
     onPagePrev: () -> Unit,
     onPageNext: () -> Unit
 ) {
+    @Suppress("UNCHECKED_CAST")
+    val boundPlayer = playerView.getTag(TAG_BOUND_PLAYER) as? ExoPlayer
+    if (boundPlayer !== player) {
+        if (boundPlayer != null) unbindPlayerControls(playerView, boundPlayer)
+        playerView.setTag(TAG_BOUND_PLAYER, player)
+    }
+
     val playPauseBtn = playerView.findViewById<ImageButton?>(R.id.btn_play_pause)
     val muteBtn = playerView.findViewById<ImageButton?>(R.id.btn_mute)
     val fullscreenBtn = playerView.findViewById<ImageButton?>(R.id.btn_fullscreen)
@@ -709,6 +729,7 @@ private fun bindPlayerControls(
     if (listener == null) {
         listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playerView.keepScreenOn = isPlaying
                 updatePlayPauseIcons(playerView, player)
             }
 
@@ -736,15 +757,20 @@ private fun bindPlayerControls(
         player.addListener(listener)
         playerView.setTag(TAG_PLAYER_LISTENER, listener)
     }
+    playerView.keepScreenOn = player.isPlaying
 }
 
 private fun unbindPlayerControls(playerView: PlayerView, player: ExoPlayer) {
     @Suppress("UNCHECKED_CAST")
     val listener = playerView.getTag(TAG_PLAYER_LISTENER) as? Player.Listener
+    @Suppress("UNCHECKED_CAST")
+    val boundPlayer = playerView.getTag(TAG_BOUND_PLAYER) as? ExoPlayer
     if (listener != null) {
-        player.removeListener(listener)
+        (boundPlayer ?: player).removeListener(listener)
         playerView.setTag(TAG_PLAYER_LISTENER, null)
     }
+    playerView.setTag(TAG_BOUND_PLAYER, null)
+    playerView.keepScreenOn = false
     playerView.setOnTouchListener(null)
     playerView.setTag(TAG_CONTROL_CALLBACKS, null)
     playerView.setTag(TAG_TOUCH_LISTENER_BOUND, null)
@@ -772,7 +798,8 @@ private fun updatePlayPauseIcons(playerView: PlayerView, player: Player) {
     val center = playerView.findViewById<ImageButton?>(androidx.media3.ui.R.id.exo_play_pause)
     val showPause = MediaPlaybackPolicy.shouldShowPauseIcon(
         playbackState = player.playbackState,
-        playWhenReady = player.playWhenReady
+        playWhenReady = player.playWhenReady,
+        playbackSuppressionReason = player.playbackSuppressionReason
     )
     val icon = if (showPause) R.drawable.ic_player_pause else R.drawable.ic_player_play
     val desc = if (showPause) "暂停" else "播放"

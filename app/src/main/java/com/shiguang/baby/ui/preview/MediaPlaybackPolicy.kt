@@ -11,10 +11,15 @@ internal object MediaPlaybackPolicy {
         return playWhenReady && playbackState != Player.STATE_ENDED
     }
 
-    fun shouldShowPauseIcon(playbackState: Int, playWhenReady: Boolean): Boolean {
+    fun shouldShowPauseIcon(
+        playbackState: Int,
+        playWhenReady: Boolean,
+        playbackSuppressionReason: Int = Player.PLAYBACK_SUPPRESSION_REASON_NONE
+    ): Boolean {
         return playWhenReady &&
             playbackState != Player.STATE_IDLE &&
-            playbackState != Player.STATE_ENDED
+            playbackState != Player.STATE_ENDED &&
+            playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
     }
 
     fun verticalPageDelta(totalX: Float, totalY: Float): Int {

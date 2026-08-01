@@ -24,13 +24,26 @@ class MediaPlaybackPolicyTest {
         assertTrue(
             MediaPlaybackPolicy.shouldShowPauseIcon(
                 playbackState = Player.STATE_BUFFERING,
-                playWhenReady = true
+                playWhenReady = true,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE
             )
         )
         assertFalse(
             MediaPlaybackPolicy.shouldShowPauseIcon(
                 playbackState = Player.STATE_READY,
-                playWhenReady = false
+                playWhenReady = false,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE
+            )
+        )
+    }
+
+    @Test
+    fun suppressedPlayback_showsPlayIcon() {
+        assertFalse(
+            MediaPlaybackPolicy.shouldShowPauseIcon(
+                playbackState = Player.STATE_READY,
+                playWhenReady = true,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
             )
         )
     }
