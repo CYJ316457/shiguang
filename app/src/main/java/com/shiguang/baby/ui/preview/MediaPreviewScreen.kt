@@ -1,10 +1,13 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.shiguang.baby.ui.preview
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
-import android.net.Uri
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.ImageButton
 import androidx.activity.compose.BackHandler
@@ -63,6 +66,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem as ExoMediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -70,6 +74,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.shiguang.baby.R
 import com.shiguang.baby.ShiGuangApp
+import com.shiguang.baby.data.repository.MediaFileHelper
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
 import com.shiguang.baby.ui.components.MediaTypeIcon
@@ -252,9 +257,13 @@ fun MediaPreviewScreen(
                                     if (isCurrent) {
                                         MediaPlayerBox(
                                             uri = item.uri,
+                                            mimeType = item.mimeType,
                                             isAudio = item.mediaType == MediaType.AUDIO,
                                             isFullscreen = isFullscreen,
-                                            onFullscreenChange = { isFullscreen = it }
+                                            onFullscreenChange = { isFullscreen = it },
+                                            pageSwipeEnabled = canPageSwipe && isCurrent,
+                                            onPagePrev = { goRelative(-1) },
+                                            onPageNext = { goRelative(+1) }
                                         )
                                     } else {
                                         PreviewPlaceholder(item)
@@ -264,54 +273,8 @@ fun MediaPreviewScreen(
                         }
                     }
 
-                    // 视频/音频：透明覆盖层接收上下滑（PlayerView 会吞手势）
-                    // 底部控制条区域留空，方便点进度条/播放
-                    if (
-                        canPageSwipe &&
-                        (currentItem?.mediaType == MediaType.VIDEO ||
-                            currentItem?.mediaType == MediaType.AUDIO)
-                    ) {
-                        val bottomPad =
-                            if (currentItem?.mediaType == MediaType.VIDEO) 88.dp else 0.dp
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(bottom = bottomPad)
-                                .verticalPageSwipe(
-                                    onPrev = { goRelative(-1) }, // 下滑 → 上一条
-                                    onNext = { goRelative(+1) }  // 上滑 → 下一条
-                                )
-                        )
-                    }
                 }
             }
-        }
-    }
-}
-
-/** 上下滑翻页（用于视频覆盖层，避免 PlayerView 吞手势） */
-private fun Modifier.verticalPageSwipe(
-    onPrev: () -> Unit,
-    onNext: () -> Unit
-): Modifier = pointerInput(onPrev, onNext) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
-        var totalX = 0f
-        var totalY = 0f
-        do {
-            val event = awaitPointerEvent()
-            event.changes.forEach { change ->
-                if (change.pressed) {
-                    totalX += change.positionChange().x
-                    totalY += change.positionChange().y
-                    if (abs(totalY) > abs(totalX) && abs(totalY) > 24f) {
-                        change.consume()
-                    }
-                }
-            }
-        } while (event.changes.any { it.pressed })
-        if (abs(totalY) > 90f && abs(totalY) > abs(totalX) * 1.15f) {
-            if (totalY < 0) onNext() else onPrev()
         }
     }
 }
@@ -433,16 +396,27 @@ private fun ZoomableImage(
 @Composable
 private fun MediaPlayerBox(
     uri: String,
+    mimeType: String,
     isAudio: Boolean,
     isFullscreen: Boolean,
-    onFullscreenChange: (Boolean) -> Unit
+    onFullscreenChange: (Boolean) -> Unit,
+    pageSwipeEnabled: Boolean,
+    onPagePrev: () -> Unit,
+    onPageNext: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val playerViewRef = remember { arrayOfNulls<PlayerView>(1) }
-    val player = remember(uri) {
+    val playbackUri = remember(uri) { MediaFileHelper.readableUri(context, uri) }
+    val player = remember(playbackUri, mimeType) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(ExoMediaItem.fromUri(Uri.parse(uri)))
+            val mediaItem = ExoMediaItem.Builder()
+                .setUri(playbackUri)
+                .apply {
+                    if (mimeType.isNotBlank()) setMimeType(mimeType)
+                }
+                .build()
+            setMediaItem(mediaItem)
             prepare()
             playWhenReady = true
         }
@@ -511,7 +485,10 @@ private fun MediaPlayerBox(
                         player = player,
                         isFullscreen = isFullscreen,
                         onFullscreenChange = onFullscreenChange,
-                        showVideoExtras = false
+                        showVideoExtras = false,
+                        pageSwipeEnabled = pageSwipeEnabled,
+                        onPagePrev = onPagePrev,
+                        onPageNext = onPageNext
                     ).also { playerViewRef[0] = it }
                 },
                 update = { view ->
@@ -522,7 +499,10 @@ private fun MediaPlayerBox(
                         player = player,
                         isFullscreen = isFullscreen,
                         onFullscreenChange = onFullscreenChange,
-                        showVideoExtras = false
+                        showVideoExtras = false,
+                        pageSwipeEnabled = pageSwipeEnabled,
+                        onPagePrev = onPagePrev,
+                        onPageNext = onPageNext
                     )
                 },
                 onRelease = { view ->
@@ -543,7 +523,10 @@ private fun MediaPlayerBox(
                     player = player,
                     isFullscreen = isFullscreen,
                     onFullscreenChange = onFullscreenChange,
-                    showVideoExtras = true
+                    showVideoExtras = true,
+                    pageSwipeEnabled = pageSwipeEnabled,
+                    onPagePrev = onPagePrev,
+                    onPageNext = onPageNext
                 ).also { playerViewRef[0] = it }
             },
             update = { view ->
@@ -559,7 +542,10 @@ private fun MediaPlayerBox(
                     player = player,
                     isFullscreen = isFullscreen,
                     onFullscreenChange = onFullscreenChange,
-                    showVideoExtras = true
+                    showVideoExtras = true,
+                    pageSwipeEnabled = pageSwipeEnabled,
+                    onPagePrev = onPagePrev,
+                    onPageNext = onPageNext
                 )
             },
             onRelease = { view ->
@@ -578,7 +564,10 @@ private fun createPlayerView(
     player: ExoPlayer,
     isFullscreen: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
-    showVideoExtras: Boolean
+    showVideoExtras: Boolean,
+    pageSwipeEnabled: Boolean,
+    onPagePrev: () -> Unit,
+    onPageNext: () -> Unit
 ): PlayerView {
     return (android.view.LayoutInflater.from(context)
         .inflate(R.layout.player_view, null) as PlayerView).apply {
@@ -597,20 +586,35 @@ private fun createPlayerView(
             player = player,
             isFullscreen = isFullscreen,
             onFullscreenChange = onFullscreenChange,
-            showVideoExtras = showVideoExtras
+            showVideoExtras = showVideoExtras,
+            pageSwipeEnabled = pageSwipeEnabled,
+            onPagePrev = onPagePrev,
+            onPageNext = onPageNext
         )
     }
 }
 
 private const val TAG_PLAYER_LISTENER = 0x51A60001
-private const val TAG_FULLSCREEN_CB = 0x51A60002
+private const val TAG_CONTROL_CALLBACKS = 0x51A60002
+private const val TAG_TOUCH_LISTENER_BOUND = 0x51A60003
 
+private data class PlayerControlCallbacks(
+    val onFullscreenChange: (Boolean) -> Unit,
+    val pageSwipeEnabled: Boolean,
+    val onPagePrev: () -> Unit,
+    val onPageNext: () -> Unit
+)
+
+@SuppressLint("ClickableViewAccessibility")
 private fun bindPlayerControls(
     playerView: PlayerView,
     player: ExoPlayer,
     isFullscreen: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
-    showVideoExtras: Boolean
+    showVideoExtras: Boolean,
+    pageSwipeEnabled: Boolean,
+    onPagePrev: () -> Unit,
+    onPageNext: () -> Unit
 ) {
     val playPauseBtn = playerView.findViewById<ImageButton?>(R.id.btn_play_pause)
     val muteBtn = playerView.findViewById<ImageButton?>(R.id.btn_mute)
@@ -623,14 +627,23 @@ private fun bindPlayerControls(
         if (showVideoExtras) android.view.View.VISIBLE else android.view.View.GONE
 
     playPauseBtn?.setOnClickListener {
-        if (player.isPlaying) {
-            player.pause()
-            player.playWhenReady = false
-        } else {
-            player.play()
+        when {
+            player.playerError != null -> {
+                player.prepare()
+                player.play()
+            }
+            MediaPlaybackPolicy.shouldRestart(player.playbackState) -> {
+                player.seekToDefaultPosition()
+                player.play()
+            }
+            MediaPlaybackPolicy.shouldPauseOnToggle(
+                playbackState = player.playbackState,
+                playWhenReady = player.playWhenReady
+            ) -> player.pause()
+            else -> player.play()
         }
         playerView.showController()
-        updatePlayPauseIcons(playerView, player.isPlaying || player.playWhenReady)
+        updatePlayPauseIcons(playerView, player)
     }
 
     muteBtn?.setOnClickListener {
@@ -640,20 +653,55 @@ private fun bindPlayerControls(
         playerView.showController()
     }
 
-    // 用 tag 保存最新回调，避免重复 setOnClickListener 时闭包陈旧，同时不堆监听器
-    playerView.setTag(TAG_FULLSCREEN_CB, onFullscreenChange)
+    playerView.setTag(
+        TAG_CONTROL_CALLBACKS,
+        PlayerControlCallbacks(
+            onFullscreenChange = onFullscreenChange,
+            pageSwipeEnabled = pageSwipeEnabled,
+            onPagePrev = onPagePrev,
+            onPageNext = onPageNext
+        )
+    )
     fullscreenBtn?.setOnClickListener {
-        val current = playerView.getTag(TAG_FULLSCREEN_CB) as? ((Boolean) -> Unit)
-        // tag=true 表示当前已全屏
+        val callbacks = playerView.getTag(TAG_CONTROL_CALLBACKS) as? PlayerControlCallbacks
         val entering = fullscreenBtn.tag != true
-        current?.invoke(entering)
+        callbacks?.onFullscreenChange?.invoke(entering)
         playerView.showController()
     }
-    // 同步全屏图标；tag=true 表示当前已全屏
     fullscreenBtn?.tag = isFullscreen
     updateFullscreenIcon(fullscreenBtn, isFullscreen)
     updateMuteIcon(muteBtn, player.volume <= 0f)
-    updatePlayPauseIcons(playerView, player.isPlaying || player.playWhenReady)
+    updatePlayPauseIcons(playerView, player)
+
+    if (playerView.getTag(TAG_TOUCH_LISTENER_BOUND) != true) {
+        var downX = 0f
+        var downY = 0f
+        playerView.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    false
+                }
+                MotionEvent.ACTION_UP -> {
+                    val callbacks =
+                        playerView.getTag(TAG_CONTROL_CALLBACKS) as? PlayerControlCallbacks
+                    val delta = MediaPlaybackPolicy.verticalPageDelta(
+                        totalX = event.x - downX,
+                        totalY = event.y - downY
+                    )
+                    if (callbacks?.pageSwipeEnabled == true && delta != 0) {
+                        if (delta < 0) callbacks.onPagePrev() else callbacks.onPageNext()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
+        playerView.setTag(TAG_TOUCH_LISTENER_BOUND, true)
+    }
 
     // 只挂一次 Player.Listener，避免 update 重复 addListener
     @Suppress("UNCHECKED_CAST")
@@ -661,15 +709,23 @@ private fun bindPlayerControls(
     if (listener == null) {
         listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                updatePlayPauseIcons(playerView, isPlaying || player.playWhenReady)
+                updatePlayPauseIcons(playerView, player)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                updatePlayPauseIcons(playerView, player.isPlaying || player.playWhenReady)
+                if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) {
+                    playerView.setCustomErrorMessage(null)
+                }
+                updatePlayPauseIcons(playerView, player)
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                updatePlayPauseIcons(playerView, player.isPlaying || playWhenReady)
+                updatePlayPauseIcons(playerView, player)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                playerView.setCustomErrorMessage("媒体无法播放")
+                updatePlayPauseIcons(playerView, player)
             }
 
             override fun onVolumeChanged(volume: Float) {
@@ -689,7 +745,9 @@ private fun unbindPlayerControls(playerView: PlayerView, player: ExoPlayer) {
         player.removeListener(listener)
         playerView.setTag(TAG_PLAYER_LISTENER, null)
     }
-    playerView.setTag(TAG_FULLSCREEN_CB, null)
+    playerView.setOnTouchListener(null)
+    playerView.setTag(TAG_CONTROL_CALLBACKS, null)
+    playerView.setTag(TAG_TOUCH_LISTENER_BOUND, null)
 }
 
 private fun applyFullscreenChrome(
@@ -709,11 +767,15 @@ private fun applyFullscreenChrome(
     }
 }
 
-private fun updatePlayPauseIcons(playerView: PlayerView, playing: Boolean) {
+private fun updatePlayPauseIcons(playerView: PlayerView, player: Player) {
     val bottom = playerView.findViewById<ImageButton?>(R.id.btn_play_pause)
     val center = playerView.findViewById<ImageButton?>(androidx.media3.ui.R.id.exo_play_pause)
-    val icon = if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play
-    val desc = if (playing) "暂停" else "播放"
+    val showPause = MediaPlaybackPolicy.shouldShowPauseIcon(
+        playbackState = player.playbackState,
+        playWhenReady = player.playWhenReady
+    )
+    val icon = if (showPause) R.drawable.ic_player_pause else R.drawable.ic_player_play
+    val desc = if (showPause) "暂停" else "播放"
     bottom?.setImageResource(icon)
     bottom?.contentDescription = desc
     // 中心按钮尽量同步（Media3 也会自己更新，这里兜底）

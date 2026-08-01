@@ -174,7 +174,9 @@ class SyncCoordinator(
         val uriMap = linkedMapOf<String, String>()
         for (item in mediaItems) {
             if (item.uuid.isBlank()) continue
-            val ext = MediaFileHelper.getExtension(item.mimeType)
+            val readableUri = MediaFileHelper.readableUri(context, item.uri)
+            val displayName = MediaFileHelper.getDisplayName(context, readableUri)
+            val ext = MediaFileHelper.getExtension(item.mimeType, displayName)
             val fileName = item.uuid + ext
             mediaMap[item.uuid] = SyncMediaEntry(
                 uuid = item.uuid,

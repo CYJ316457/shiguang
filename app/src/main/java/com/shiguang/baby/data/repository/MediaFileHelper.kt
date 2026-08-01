@@ -23,10 +23,60 @@ object MediaFileHelper {
     const val MAX_VIDEO_BYTES = 500L * 1024 * 1024
     const val MAX_AUDIO_BYTES = 100L * 1024 * 1024
 
+    private val videoExtensions = setOf(
+        ".mp4",
+        ".m4v",
+        ".3gp",
+        ".webm",
+        ".mov",
+        ".mkv",
+        ".mpeg",
+        ".mpg",
+        ".ts",
+        ".avi",
+        ".flv",
+        ".ogv"
+    )
+    private val audioExtensions = setOf(".m4a", ".mp3", ".wav", ".ogg", ".aac")
+    private val imageExtensions = setOf(".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif")
+    private val genericMimeTypes = setOf(
+        "application/octet-stream",
+        "binary/octet-stream",
+        "application/binary",
+        "application/x-unknown",
+        "*/*"
+    )
+
+    private val extensionMimeTypes = mapOf(
+        "jpg" to "image/jpeg",
+        "jpeg" to "image/jpeg",
+        "png" to "image/png",
+        "webp" to "image/webp",
+        "heic" to "image/heic",
+        "heif" to "image/heif",
+        "mp4" to "video/mp4",
+        "m4v" to "video/mp4",
+        "3gp" to "video/3gpp",
+        "webm" to "video/webm",
+        "mov" to "video/quicktime",
+        "mkv" to "video/x-matroska",
+        "mpeg" to "video/mpeg",
+        "mpg" to "video/mpeg",
+        "ts" to "video/mp2t",
+        "avi" to "video/x-msvideo",
+        "flv" to "video/x-flv",
+        "ogv" to "video/ogg",
+        "m4a" to "audio/mp4",
+        "mp3" to "audio/mpeg",
+        "wav" to "audio/wav",
+        "ogg" to "audio/ogg",
+        "aac" to "audio/aac"
+    )
+
     fun createCaptureFile(context: Context, prefix: String, extension: String): File {
         val subDir = when {
-            extension in listOf(".mp4", ".3gp", ".webm") -> "Movies"
-            extension in listOf(".m4a", ".mp3", ".wav", ".ogg") -> "Music"
+            extension in videoExtensions -> "Movies"
+            extension in audioExtensions -> "Music"
             else -> "Pictures"
         }
         val dir = File(context.filesDir, subDir)
@@ -50,8 +100,8 @@ object MediaFileHelper {
     fun copyToInternalStorage(context: Context, sourceUri: Uri, extension: String = ".jpg"): Uri? {
         return try {
             val subDir = when {
-                extension in listOf(".mp4", ".3gp", ".webm") -> "Movies"
-                extension in listOf(".m4a", ".mp3", ".wav", ".ogg") -> "Music"
+                extension in videoExtensions -> "Movies"
+                extension in audioExtensions -> "Music"
                 else -> "Pictures"
             }
             val dir = File(context.filesDir, subDir)
@@ -78,25 +128,80 @@ object MediaFileHelper {
         }
     }
 
-    fun getExtension(mimeType: String): String {
+    fun getExtension(mimeType: String, displayName: String? = null): String {
+        val normalizedMime = mimeType.substringBefore(';').trim().lowercase(Locale.ROOT)
+        val originalExtension = displayName
+            ?.substringAfterLast('.', missingDelimiterValue = "")
+            ?.lowercase(Locale.ROOT)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { ".$it" }
         return when {
-            mimeType.startsWith("image/jpeg") || mimeType == "image/jpg" -> ".jpg"
-            mimeType.startsWith("image/png") -> ".png"
-            mimeType.startsWith("image/webp") -> ".webp"
-            mimeType.startsWith("video/mp4") -> ".mp4"
-            mimeType.startsWith("video/3gp") -> ".3gp"
-            mimeType.startsWith("video/webm") -> ".webm"
-            mimeType.startsWith("audio/mp4") || mimeType.startsWith("audio/m4a") -> ".m4a"
-            mimeType.startsWith("audio/mpeg") -> ".mp3"
-            mimeType.startsWith("audio/wav") -> ".wav"
-            mimeType.startsWith("audio/ogg") -> ".ogg"
-            mimeType.startsWith("audio/aac") -> ".m4a"
+            normalizedMime == "image/jpeg" || normalizedMime == "image/jpg" -> ".jpg"
+            normalizedMime == "image/png" -> ".png"
+            normalizedMime == "image/webp" -> ".webp"
+            normalizedMime == "image/heic" -> ".heic"
+            normalizedMime == "image/heif" -> ".heif"
+            normalizedMime == "video/mp4" -> originalExtension?.takeIf { it == ".m4v" } ?: ".mp4"
+            normalizedMime == "video/3gp" || normalizedMime == "video/3gpp" -> ".3gp"
+            normalizedMime == "video/webm" -> ".webm"
+            normalizedMime == "video/quicktime" -> ".mov"
+            normalizedMime == "video/x-matroska" || normalizedMime == "video/matroska" -> ".mkv"
+            normalizedMime == "video/mpeg" -> originalExtension?.takeIf { it == ".mpg" } ?: ".mpeg"
+            normalizedMime == "video/mp2t" -> ".ts"
+            normalizedMime == "video/x-msvideo" || normalizedMime == "video/avi" -> ".avi"
+            normalizedMime == "video/x-flv" -> ".flv"
+            normalizedMime == "video/ogg" -> ".ogv"
+            normalizedMime == "audio/mp4" || normalizedMime == "audio/m4a" -> ".m4a"
+            normalizedMime == "audio/mpeg" -> ".mp3"
+            normalizedMime == "audio/wav" || normalizedMime == "audio/x-wav" -> ".wav"
+            normalizedMime == "audio/ogg" -> ".ogg"
+            normalizedMime == "audio/aac" -> ".aac"
+            normalizedMime.startsWith("video/") ->
+                originalExtension?.takeIf { it in videoExtensions } ?: ".mp4"
+            normalizedMime.startsWith("audio/") ->
+                originalExtension?.takeIf { it in audioExtensions } ?: ".m4a"
+            normalizedMime.startsWith("image/") ->
+                originalExtension?.takeIf { it in imageExtensions } ?: ".jpg"
             else -> ".jpg"
         }
     }
 
     fun getMimeType(context: Context, uri: Uri): String {
-        return context.contentResolver.getType(uri) ?: "image/jpeg"
+        return context.contentResolver.getType(uri).orEmpty()
+    }
+
+    fun getDisplayName(context: Context, uri: Uri): String? {
+        return try {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } ?: uri.lastPathSegment
+        } catch (_: Exception) {
+            uri.lastPathSegment
+        }
+    }
+
+    fun resolveMimeType(
+        reportedMime: String?,
+        displayName: String?,
+        defaultMime: String
+    ): String {
+        val normalizedReported = reportedMime
+            ?.substringBefore(';')
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+            .orEmpty()
+        if (normalizedReported.isNotBlank() && normalizedReported !in genericMimeTypes) {
+            return normalizedReported
+        }
+
+        val extension = displayName
+            ?.substringAfterLast('.', missingDelimiterValue = "")
+            ?.lowercase(Locale.ROOT)
+            .orEmpty()
+        return extensionMimeTypes[extension]
+            ?: defaultMime.substringBefore(';').trim().lowercase(Locale.ROOT)
     }
 
     fun getFileSize(context: Context, uri: Uri): Long {

@@ -73,9 +73,14 @@ fun EditMediaSheet(
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
 
     fun applySelectedMedia(sourceUri: Uri) {
-        val mimeType = MediaFileHelper.getMimeType(context, sourceUri).ifEmpty { "image/jpeg" }
+        val displayName = MediaFileHelper.getDisplayName(context, sourceUri)
+        val mimeType = MediaFileHelper.resolveMimeType(
+            reportedMime = MediaFileHelper.getMimeType(context, sourceUri),
+            displayName = displayName,
+            defaultMime = "image/jpeg"
+        )
         val mediaType = MediaFileHelper.mediaTypeFromMime(mimeType)
-        val extension = MediaFileHelper.getExtension(mimeType)
+        val extension = MediaFileHelper.getExtension(mimeType, displayName)
         val fileSize = MediaFileHelper.getFileSize(context, sourceUri)
         val max = MediaFileHelper.maxBytesFor(mediaType)
         if (fileSize > max) {

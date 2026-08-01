@@ -26,9 +26,14 @@ object MediaImportHelper {
         alreadyInternal: Boolean = false,
         durationOverrideMs: Long? = null
     ): PrepareResult {
-        val mimeType = MediaFileHelper.getMimeType(context, sourceUri).ifEmpty { defaultMime }
+        val displayName = MediaFileHelper.getDisplayName(context, sourceUri)
+        val mimeType = MediaFileHelper.resolveMimeType(
+            reportedMime = MediaFileHelper.getMimeType(context, sourceUri),
+            displayName = displayName,
+            defaultMime = defaultMime
+        )
         val mediaType = MediaFileHelper.mediaTypeFromMime(mimeType)
-        val extension = MediaFileHelper.getExtension(mimeType)
+        val extension = MediaFileHelper.getExtension(mimeType, displayName)
         val fileSize = MediaFileHelper.getFileSize(context, sourceUri)
 
         val max = MediaFileHelper.maxBytesFor(mediaType)
