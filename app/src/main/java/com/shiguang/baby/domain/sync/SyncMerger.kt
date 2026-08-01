@@ -82,6 +82,8 @@ object SyncMerger {
         )
     }
 
+    fun canPublishMetadata(plan: MergePlan): Boolean = plan.conflicts.isEmpty()
+
     private fun mediaSummary(e: SyncMediaEntry): String {
         val note = e.note.take(40).ifBlank { "(无备注)" }
         val time = dateFmt.format(Date(e.takenAt))

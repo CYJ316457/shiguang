@@ -5,8 +5,10 @@ import android.net.Uri
 import com.shiguang.baby.data.database.dao.MediaItemDao
 import com.shiguang.baby.data.database.entity.MediaItemEntity
 import com.shiguang.baby.domain.model.MediaItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -37,7 +39,7 @@ class MediaRepository(
         return mediaItemDao.getDirty().map { it.toDomain() }
     }
 
-    suspend fun insert(mediaItem: MediaItem): Long {
+    suspend fun insert(mediaItem: MediaItem): Long = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val withIdentity = mediaItem.copy(
             uuid = mediaItem.uuid.ifBlank { UUID.randomUUID().toString() },
@@ -46,10 +48,10 @@ class MediaRepository(
             syncDirty = true,
             contentHash = mediaItem.contentHash ?: computeContentHash(mediaItem.uri)
         )
-        return mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity))
+        mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity))
     }
 
-    suspend fun update(mediaItem: MediaItem) {
+    suspend fun update(mediaItem: MediaItem) = withContext(Dispatchers.IO) {
         val old = mediaItemDao.getById(mediaItem.id)?.toDomain()
         val now = System.currentTimeMillis()
         val uriChanged = old != null && old.uri != mediaItem.uri
@@ -125,7 +127,7 @@ class MediaRepository(
         }
     }
 
-    fun computeContentHash(uriString: String): String? {
+    private fun computeContentHash(uriString: String): String? {
         return try {
             val uri = Uri.parse(uriString)
             val file = MediaFileHelper.resolveFile(appContext, uri)
@@ -150,7 +152,7 @@ class MediaRepository(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    suspend fun ensureContentHashes() {
+    suspend fun ensureContentHashes() = withContext(Dispatchers.IO) {
         val all = mediaItemDao.getAllMediaItemsOnce()
         for (entity in all) {
             if (!entity.contentHash.isNullOrBlank()) continue
