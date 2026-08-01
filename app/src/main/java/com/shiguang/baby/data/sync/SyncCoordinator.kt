@@ -98,12 +98,12 @@ class SyncCoordinator(
             // baby
             plan.babyToApplyRemote?.let { applyRemoteBaby(it) }
 
-            _progress.value = SyncProgress.WritingMeta
-            publishRemotePackage(local, plan)
+            val metadataPublished = SyncMerger.canPublishMetadata(plan)
+            if (metadataPublished) {
+                _progress.value = SyncProgress.WritingMeta
+                publishRemotePackage(plan)
 
-            // clear dirty for known local items
-            for (uuid in local.media.keys) {
-                if (plan.conflicts.none { it.uuid == uuid }) {
+                for (uuid in local.media.keys) {
                     mediaRepository.clearDirty(uuid)
                 }
             }
@@ -290,7 +290,7 @@ class SyncCoordinator(
         )
     }
 
-    private suspend fun publishRemotePackage(localBefore: LocalSyncSnapshot, plan: MergePlan) {
+    private suspend fun publishRemotePackage(plan: MergePlan) {
         // rebuild local after downloads
         val local = buildLocalSnapshot()
         // merge map: start remote-equivalent from local truth + keep conflict locals as-is

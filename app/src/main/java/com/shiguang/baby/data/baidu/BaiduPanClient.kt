@@ -134,19 +134,10 @@ class BaiduPanClient(
         if (!file.exists() || file.length() <= 0) return@withContext false
         val token = auth.getValidAccessToken()
         val size = file.length()
-        val blockSize = 4L * 1024 * 1024
-        val blockList = mutableListOf<String>()
-        val chunks = mutableListOf<ByteArray>()
-        file.inputStream().use { input ->
-            while (true) {
-                val buf = ByteArray(blockSize.toInt())
-                val n = input.read(buf)
-                if (n <= 0) break
-                val slice = if (n == buf.size) buf else buf.copyOf(n)
-                chunks += slice
-                blockList += md5Hex(slice)
-            }
-        }
+        val blockSize = 4 * 1024 * 1024
+        val blockList = BaiduUploadChunks.read(file, blockSize)
+            .map(::md5Hex)
+            .toList()
         if (blockList.isEmpty()) return@withContext false
 
         val preUrl = "https://pan.baidu.com/rest/2.0/xpan/file?method=precreate&access_token=$token"
@@ -170,10 +161,14 @@ class BaiduPanClient(
         if (returnType == 2) return@withContext true
         if (uploadId.isBlank()) throw Exception("precreate 无 uploadid")
 
-        chunks.forEachIndexed { index, bytes ->
+        var uploadedParts = 0
+        for (bytes in BaiduUploadChunks.read(file, blockSize)) {
+            if (uploadedParts >= blockList.size || md5Hex(bytes) != blockList[uploadedParts]) {
+                throw Exception("文件在上传过程中已变化")
+            }
             val upUrl = "https://d.pcs.baidu.com/rest/2.0/pcs/superfile2?method=upload" +
                 "&access_token=$token&type=tmpfile&path=" + enc(remotePath) +
-                "&uploadid=" + enc(uploadId) + "&partseq=$index"
+                "&uploadid=" + enc(uploadId) + "&partseq=$uploadedParts"
             val partBody = MultipartBody.Builder().setType(MultipartBody.FORM)
                 .addFormDataPart(
                     "file",
@@ -185,6 +180,10 @@ class BaiduPanClient(
             http.newCall(upReq).execute().use { resp ->
                 if (!resp.isSuccessful) throw Exception("分片上传失败 HTTP ${resp.code}")
             }
+            uploadedParts++
+        }
+        if (uploadedParts != blockList.size) {
+            throw Exception("文件在上传过程中已变化")
         }
 
         val createUrl = "https://pan.baidu.com/rest/2.0/xpan/file?method=create&access_token=$token"
