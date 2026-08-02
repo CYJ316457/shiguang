@@ -26,7 +26,9 @@ import com.shiguang.baby.domain.sync.SyncMediaEntry
 import com.shiguang.baby.domain.sync.SyncMediaIndex
 import com.shiguang.baby.domain.sync.SyncMerger
 import com.shiguang.baby.domain.sync.SyncProgress
+import com.shiguang.baby.domain.sync.SyncResultEvent
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
@@ -43,6 +45,9 @@ class SyncCoordinator(
     private val _progress = MutableStateFlow<SyncProgress>(SyncProgress.Idle)
     val progress: StateFlow<SyncProgress> = _progress.asStateFlow()
 
+    private val resultNotifier = SyncResultNotifier()
+    val resultEvents: SharedFlow<SyncResultEvent> = resultNotifier.events
+
     private val _conflicts = MutableStateFlow<List<SyncConflict>>(emptyList())
     val conflicts: StateFlow<List<SyncConflict>> = _conflicts.asStateFlow()
 
@@ -51,8 +56,7 @@ class SyncCoordinator(
     suspend fun sync(): SyncProgress {
         if (!auth.isLoggedIn.value) {
             val failed = SyncProgress.Failed("请先登录百度网盘")
-            _progress.value = failed
-            return failed
+            return finish(failed)
         }
         return try {
             _progress.value = SyncProgress.Comparing
@@ -114,21 +118,27 @@ class SyncCoordinator(
                 if (plan.conflicts.isNotEmpty()) append("，冲突 ${plan.conflicts.size} 条待处理")
             }
             val done = SyncProgress.Completed(uploaded, downloaded, plan.conflicts.size, msg)
-            _progress.value = done
-            done
+            finish(done)
         } catch (e: BaiduAuthRepository.NeedBaiduLogin) {
             val failed = SyncProgress.Failed("登录已失效，请重新登录")
-            _progress.value = failed
-            failed
+            finish(failed)
         } catch (e: NeedLoginException) {
             val failed = SyncProgress.Failed(e.message ?: "需要登录")
-            _progress.value = failed
-            failed
+            finish(failed)
         } catch (e: Exception) {
             val failed = SyncProgress.Failed(e.message ?: "同步失败")
-            _progress.value = failed
-            failed
+            finish(failed)
         }
+    }
+
+    private fun finish(progress: SyncProgress): SyncProgress {
+        _progress.value = progress
+        when (progress) {
+            is SyncProgress.Completed -> resultNotifier.publish(SyncResultEvent.Completed(progress.message))
+            is SyncProgress.Failed -> resultNotifier.publish(SyncResultEvent.Failed(progress.message))
+            else -> Unit
+        }
+        return progress
     }
 
     suspend fun resolveConflictKeepLocal(conflict: SyncConflict) {
