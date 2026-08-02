@@ -1,15 +1,15 @@
 package com.shiguang.baby.data.sync
 
 import com.shiguang.baby.domain.sync.SyncResultEvent
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 
 internal class SyncResultNotifier {
-    private val _events = MutableSharedFlow<SyncResultEvent>(extraBufferCapacity = 1)
-    val events: SharedFlow<SyncResultEvent> = _events.asSharedFlow()
+    private val eventsChannel = Channel<SyncResultEvent>(Channel.BUFFERED)
+    val events: Flow<SyncResultEvent> = eventsChannel.receiveAsFlow()
 
     fun publish(event: SyncResultEvent) {
-        _events.tryEmit(event)
+        eventsChannel.trySend(event)
     }
 }

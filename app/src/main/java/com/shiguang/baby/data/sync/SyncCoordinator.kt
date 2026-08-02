@@ -27,8 +27,9 @@ import com.shiguang.baby.domain.sync.SyncMediaIndex
 import com.shiguang.baby.domain.sync.SyncMerger
 import com.shiguang.baby.domain.sync.SyncProgress
 import com.shiguang.baby.domain.sync.SyncResultEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
@@ -46,7 +47,7 @@ class SyncCoordinator(
     val progress: StateFlow<SyncProgress> = _progress.asStateFlow()
 
     private val resultNotifier = SyncResultNotifier()
-    val resultEvents: SharedFlow<SyncResultEvent> = resultNotifier.events
+    val resultEvents: Flow<SyncResultEvent> = resultNotifier.events
 
     private val _conflicts = MutableStateFlow<List<SyncConflict>>(emptyList())
     val conflicts: StateFlow<List<SyncConflict>> = _conflicts.asStateFlow()
@@ -125,6 +126,8 @@ class SyncCoordinator(
         } catch (e: NeedLoginException) {
             val failed = SyncProgress.Failed(e.message ?: "需要登录")
             finish(failed)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val failed = SyncProgress.Failed(e.message ?: "同步失败")
             finish(failed)
