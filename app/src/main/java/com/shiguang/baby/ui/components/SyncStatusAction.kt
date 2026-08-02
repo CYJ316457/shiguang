@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,12 +43,12 @@ fun SyncStatusAction(
     modifier: Modifier = Modifier
 ) {
     val transition = rememberInfiniteTransition(label = "sync-status")
-    val rotation by transition.animateFloat(
+    val ringRotation by transition.animateFloat(
         initialValue = 0f,
-        targetValue = if (status.motion == SyncIndicatorMotion.ROTATE) 360f else 0f,
+        targetValue = 360f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = if (status.motion == SyncIndicatorMotion.ROTATE) 2800 else 1000,
+                durationMillis = if (status.motion == SyncIndicatorMotion.ROTATE) 1600 else 2200,
                 easing = LinearEasing
             ),
             repeatMode = RepeatMode.Restart
@@ -56,9 +57,9 @@ fun SyncStatusAction(
     )
     val scale by transition.animateFloat(
         initialValue = 1f,
-        targetValue = if (status.motion == SyncIndicatorMotion.BREATHE) 1.08f else 1f,
+        targetValue = if (status.motion == SyncIndicatorMotion.BREATHE) 1.045f else 1.015f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (status.motion == SyncIndicatorMotion.BREATHE) 900 else 1000),
+            animation = tween(durationMillis = if (status.motion == SyncIndicatorMotion.BREATHE) 950 else 1200),
             repeatMode = RepeatMode.Reverse
         ),
         label = "sync-breathe"
@@ -76,7 +77,7 @@ fun SyncStatusAction(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SyncStatusSticker(
-                rotation = rotation,
+                ringRotation = ringRotation,
                 scale = scale,
                 modifier = Modifier.size(32.dp)
             )
@@ -92,19 +93,60 @@ fun SyncStatusAction(
 
 @Composable
 private fun SyncStatusSticker(
-    rotation: Float,
+    ringRotation: Float,
     scale: Float,
     modifier: Modifier = Modifier
 ) {
     Canvas(
         modifier = modifier.graphicsLayer {
-            rotationZ = rotation
             scaleX = scale
             scaleY = scale
         }
     ) {
         val unit = size.minDimension / 32f
-        withTransform({ scale(unit, unit) }) {
+        withTransform({ scale(unit, unit, pivot = Offset.Zero) }) {
+            // 仅让外圈同步箭头旋转，云朵保持稳定，避免整枚贴纸旋转造成眩晕感。
+            rotate(degrees = ringRotation, pivot = Offset(16f, 16f)) {
+                val arrowStroke = Stroke(width = 2.25f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val arrowBounds = Size(21f, 21f)
+                drawArc(
+                    color = Color(0xFFFF8294),
+                    startAngle = 196f,
+                    sweepAngle = 122f,
+                    useCenter = false,
+                    topLeft = Offset(5.5f, 5.5f),
+                    size = arrowBounds,
+                    style = arrowStroke
+                )
+                drawPath(
+                    path = Path().apply {
+                        moveTo(26.9f, 10.5f)
+                        lineTo(28.0f, 14.1f)
+                        lineTo(24.4f, 13.0f)
+                    },
+                    color = Color(0xFFFF8294),
+                    style = arrowStroke
+                )
+                drawArc(
+                    color = Color(0xFFFFA6B2),
+                    startAngle = 16f,
+                    sweepAngle = 122f,
+                    useCenter = false,
+                    topLeft = Offset(5.5f, 5.5f),
+                    size = arrowBounds,
+                    style = arrowStroke
+                )
+                drawPath(
+                    path = Path().apply {
+                        moveTo(5.4f, 21.1f)
+                        lineTo(4.2f, 17.5f)
+                        lineTo(7.9f, 18.7f)
+                    },
+                    color = Color(0xFFFFA6B2),
+                    style = arrowStroke
+                )
+            }
+
             val cloud = Path().apply {
                 moveTo(7.5f, 22.3f)
                 cubicTo(3.7f, 22.3f, 3.3f, 17.0f, 7.6f, 16.0f)
@@ -117,45 +159,6 @@ private fun SyncStatusSticker(
             val cloudStroke = Stroke(width = 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             drawPath(path = cloud, color = Color(0xFFBFE8FA))
             drawPath(path = cloud, color = Color(0xFF78BCD5), style = cloudStroke)
-
-            val arrowStroke = Stroke(width = 2.25f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            val arrowBounds = Size(21f, 21f)
-            drawArc(
-                color = Color(0xFFFF8294),
-                startAngle = 196f,
-                sweepAngle = 122f,
-                useCenter = false,
-                topLeft = Offset(5.5f, 5.5f),
-                size = arrowBounds,
-                style = arrowStroke
-            )
-            drawPath(
-                path = Path().apply {
-                    moveTo(26.9f, 10.5f)
-                    lineTo(28.0f, 14.1f)
-                    lineTo(24.4f, 13.0f)
-                },
-                color = Color(0xFFFF8294),
-                style = arrowStroke
-            )
-            drawArc(
-                color = Color(0xFFFFA6B2),
-                startAngle = 16f,
-                sweepAngle = 122f,
-                useCenter = false,
-                topLeft = Offset(5.5f, 5.5f),
-                size = arrowBounds,
-                style = arrowStroke
-            )
-            drawPath(
-                path = Path().apply {
-                    moveTo(5.4f, 21.1f)
-                    lineTo(4.2f, 17.5f)
-                    lineTo(7.9f, 18.7f)
-                },
-                color = Color(0xFFFFA6B2),
-                style = arrowStroke
-            )
 
             drawPath(
                 path = Path().apply {
