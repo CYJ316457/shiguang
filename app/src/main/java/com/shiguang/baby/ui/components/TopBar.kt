@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.shiguang.baby.R
+import com.shiguang.baby.domain.sync.HomeSyncIndicator
 import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
 
@@ -41,6 +42,8 @@ fun ShiGuangTopBar(
     onShareClick: (() -> Unit)? = null,
     onFilterClick: (() -> Unit)? = null,
     onMonthIndexClick: (() -> Unit)? = null,
+    syncIndicator: HomeSyncIndicator? = null,
+    onSyncClick: (() -> Unit)? = null,
     selectionMode: Boolean = false,
     selectedCount: Int = 0,
     onExitSelection: (() -> Unit)? = null,
@@ -93,6 +96,11 @@ fun ShiGuangTopBar(
             },
             actions = {
                 if (selectionMode) {
+                    syncIndicator?.let { indicator ->
+                        onSyncClick?.let { callback ->
+                            SyncStatusAction(status = indicator, onClick = callback)
+                        }
+                    }
                     if (onSelectAll != null) {
                         IconButton(onClick = onSelectAll) {
                             ActionIcon(
@@ -123,6 +131,11 @@ fun ShiGuangTopBar(
                         }
                     }
                 } else {
+                    syncIndicator?.let { indicator ->
+                        onSyncClick?.let { callback ->
+                            SyncStatusAction(status = indicator, onClick = callback)
+                        }
+                    }
                     IconButton(onClick = { overflowExpanded = true }) {
                         ActionIcon(
                             iconRes = ActionIcons.more,
