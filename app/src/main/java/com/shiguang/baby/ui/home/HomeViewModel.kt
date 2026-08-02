@@ -42,6 +42,7 @@ import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.ArrayDeque
 
 enum class MediaTypeFilter(val label: String) {
     ALL("全部"),
@@ -111,6 +112,7 @@ class HomeViewModel(
 
     private val rawMediaItems = MutableStateFlow<List<MediaItem>>(emptyList())
     private val filterFlow = MutableStateFlow(MediaTypeFilter.ALL)
+    private val syncDialogQueue = ArrayDeque<HomeSyncDialog>()
 
     private val refreshMutex = Mutex()
     private val importMutex = Mutex()
@@ -174,7 +176,15 @@ class HomeViewModel(
 
         viewModelScope.launch {
             syncCoordinator.resultEvents.collect { event ->
-                _uiState.update { it.copy(syncDialog = event.toHomeSyncDialog()) }
+                val dialog = event.toHomeSyncDialog()
+                _uiState.update { state ->
+                    if (state.syncDialog == null) {
+                        state.copy(syncDialog = dialog)
+                    } else {
+                        syncDialogQueue.addLast(dialog)
+                        state
+                    }
+                }
             }
         }
     }
@@ -364,7 +374,7 @@ class HomeViewModel(
     }
 
     fun consumeSyncDialog() {
-        _uiState.update { it.copy(syncDialog = null) }
+        _uiState.update { it.copy(syncDialog = syncDialogQueue.pollFirst()) }
     }
 
     fun enterSelectionMode(initialId: Long? = null) {

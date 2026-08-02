@@ -10,7 +10,6 @@ import com.shiguang.baby.data.baidu.BaiduAuthRepository
 import com.shiguang.baby.data.sync.SyncCoordinator
 import com.shiguang.baby.domain.sync.SyncConflict
 import com.shiguang.baby.domain.sync.SyncProgress
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,8 +45,6 @@ class BaiduSyncViewModel(
         )
     )
     val uiState: StateFlow<BaiduSyncUiState> = _uiState.asStateFlow()
-
-    private var syncJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -134,10 +131,7 @@ class BaiduSyncViewModel(
     }
 
     fun startSync() {
-        if (syncJob?.isActive == true) return
-        syncJob = viewModelScope.launch {
-            coordinator.sync()
-        }
+        coordinator.startSync()
     }
 
     fun keepLocal(conflict: SyncConflict) {

@@ -28,10 +28,15 @@ import com.shiguang.baby.domain.sync.SyncMerger
 import com.shiguang.baby.domain.sync.SyncProgress
 import com.shiguang.baby.domain.sync.SyncResultEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.io.File
 
 class SyncCoordinator(
@@ -52,9 +57,28 @@ class SyncCoordinator(
     private val _conflicts = MutableStateFlow<List<SyncConflict>>(emptyList())
     val conflicts: StateFlow<List<SyncConflict>> = _conflicts.asStateFlow()
 
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val syncLock = Any()
+    private var syncJob: Job? = null
+
     fun lastSyncAt(): Long = prefs.getLong("last_sync_at", 0L)
 
-    suspend fun sync(): SyncProgress {
+    fun startSync(): Boolean = synchronized(syncLock) {
+        if (syncJob?.isActive == true) return@synchronized false
+
+        val job = syncScope.launch { sync() }
+        syncJob = job
+        job.invokeOnCompletion {
+            synchronized(syncLock) {
+                if (syncJob === job) {
+                    syncJob = null
+                }
+            }
+        }
+        true
+    }
+
+    private suspend fun sync(): SyncProgress {
         if (!auth.isLoggedIn.value) {
             val failed = SyncProgress.Failed("请先登录百度网盘")
             return finish(failed)
