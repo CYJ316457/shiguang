@@ -53,6 +53,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shiguang.baby.domain.model.TimelineItem
+import com.shiguang.baby.domain.sync.HomeSyncDialog
 import com.shiguang.baby.ui.components.ShiGuangTopBar
 import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
@@ -72,6 +73,7 @@ fun HomeScreen(
     onNavigateToSettings: () -> Unit,
     onOpenPreview: (Long) -> Unit,
     onOpenShareTimeline: () -> Unit = {},
+    onOpenBaiduSync: () -> Unit = {},
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory())
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -119,6 +121,46 @@ fun HomeScreen(
             listState.animateScrollToItem(target)
         }
         viewModel.consumeScrollToIndex()
+    }
+
+    when (val syncDialog = uiState.syncDialog) {
+        is HomeSyncDialog.Success -> {
+            AlertDialog(
+                onDismissRequest = viewModel::consumeSyncDialog,
+                title = { Text("同步完成") },
+                text = { Text(syncDialog.message) },
+                confirmButton = {
+                    TextButton(onClick = viewModel::consumeSyncDialog) {
+                        Text("知道了")
+                    }
+                }
+            )
+        }
+
+        is HomeSyncDialog.Failure -> {
+            AlertDialog(
+                onDismissRequest = viewModel::consumeSyncDialog,
+                title = { Text("同步失败") },
+                text = { Text(syncDialog.message) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            viewModel.consumeSyncDialog()
+                            onOpenBaiduSync()
+                        }
+                    ) {
+                        Text("查看同步")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::consumeSyncDialog) {
+                        Text("知道了")
+                    }
+                }
+            )
+        }
+
+        null -> Unit
     }
 
     if (uiState.pendingDeleteMediaId != null) {
@@ -213,6 +255,8 @@ fun HomeScreen(
                 onMonthIndexClick = if (uiState.selectionMode) null else {
                     { viewModel.showMonthIndex() }
                 },
+                syncIndicator = uiState.syncIndicator,
+                onSyncClick = onOpenBaiduSync,
                 selectionMode = uiState.selectionMode,
                 selectedCount = uiState.selectedIds.size,
                 onExitSelection = { viewModel.exitSelectionMode() },
