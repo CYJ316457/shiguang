@@ -74,7 +74,8 @@ object MediaImportHelper {
                 mimeType = mimeType,
                 fileSize = if (fileSize > 0) fileSize else MediaFileHelper.getFileSize(context, finalUri),
                 durationMs = durationMs,
-                timeSource = taken.timeSource
+                timeSource = taken.timeSource,
+                thumbnailUri = MediaThumbnailHelper.create(context, finalUri, mediaType)
             )
         )
     }

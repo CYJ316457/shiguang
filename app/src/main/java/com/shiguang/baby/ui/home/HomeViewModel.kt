@@ -22,24 +22,21 @@ import com.shiguang.baby.domain.sync.HomeSyncDialog
 import com.shiguang.baby.domain.sync.HomeSyncIndicator
 import com.shiguang.baby.domain.sync.toHomeSyncDialog
 import com.shiguang.baby.domain.sync.toHomeSyncIndicator
-import com.shiguang.baby.domain.usecase.CalculateRelativeTimeUseCase
 import com.shiguang.baby.ui.upload.CapturedMedia
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import java.time.Instant
-import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.ArrayDeque
@@ -57,7 +54,6 @@ enum class MediaTypeFilter(val label: String) {
         AUDIO -> type == MediaType.AUDIO
     }
 }
-
 data class MonthIndexEntry(
     val key: String,
     val label: String,
@@ -96,6 +92,7 @@ data class HomeUiState(
     val syncDialog: HomeSyncDialog? = null
 )
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     private val babyRepository: BabyRepository,
     private val mediaRepository: MediaRepository,
@@ -110,9 +107,16 @@ class HomeViewModel(
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
-    private val rawMediaItems = MutableStateFlow<List<MediaItem>>(emptyList())
     private val filterFlow = MutableStateFlow(MediaTypeFilter.ALL)
+    private val timelineBuilder = HomeTimelineBuilder()
     private val syncDialogQueue = ArrayDeque<HomeSyncDialog>()
+
+    private data class HomeContentSnapshot(
+        val babyInfo: BabyInfo?,
+        val allMediaCount: Int,
+        val filter: MediaTypeFilter,
+        val timeline: HomeTimelineSnapshot?
+    )
 
     private val refreshMutex = Mutex()
     private val importMutex = Mutex()
@@ -121,49 +125,55 @@ class HomeViewModel(
 
     init {
         val saved = TimelineDensity.fromKey(prefs.getString("timeline_density", null))
-        _uiState.value = _uiState.value.copy(density = saved, densityScale = saved.toScale())
-
-        viewModelScope.launch {
-            mediaRepository.getAllMediaItems().collect { items ->
-                rawMediaItems.value = items
-            }
-        }
+        _uiState.value = _uiState.value.copy(
+            density = saved,
+            densityScale = saved.toScale()
+        )
 
         viewModelScope.launch {
             combine(
                 babyRepository.getBabyInfo(),
-                rawMediaItems,
+                mediaRepository.getHomeMediaItems(),
                 filterFlow
             ) { babyInfo, mediaItems, filter ->
                 Triple(babyInfo, mediaItems, filter)
-            }.collect { (babyInfo, mediaItems, filter) ->
-                if (babyInfo == null) {
-                    _uiState.update {
-                        it.copy(
+            }.mapLatest { (babyInfo, mediaItems, filter) ->
+                withContext(Dispatchers.Default) {
+                    HomeContentSnapshot(
+                        babyInfo = babyInfo,
+                        allMediaCount = mediaItems.size,
+                        filter = filter,
+                        timeline = babyInfo?.let { info ->
+                            timelineBuilder.build(
+                                mediaItems.filter { item -> filter.matches(item.mediaType) },
+                                info
+                            )
+                        }
+                    )
+                }
+            }.collect { snapshot ->
+                _uiState.update { current ->
+                    if (snapshot.babyInfo == null) {
+                        current.copy(
                             isLoading = false,
                             needsOnboarding = true,
                             babyInfo = null,
                             timelineItems = emptyList(),
                             hasMedia = false,
-                            monthIndex = emptyList()
+                            monthIndex = emptyList(),
+                            mediaTypeFilter = snapshot.filter
+                        )
+                    } else {
+                        current.copy(
+                            babyInfo = snapshot.babyInfo,
+                            timelineItems = requireNotNull(snapshot.timeline).timelineItems,
+                            isLoading = false,
+                            needsOnboarding = false,
+                            hasMedia = snapshot.allMediaCount > 0,
+                            mediaTypeFilter = snapshot.filter,
+                            monthIndex = requireNotNull(snapshot.timeline).monthIndex
                         )
                     }
-                    return@collect
-                }
-
-                val filtered = mediaItems.filter { filter.matches(it.mediaType) }
-                val timelineItems = buildTimeline(filtered, babyInfo)
-                val monthIndex = buildMonthIndex(timelineItems)
-                _uiState.update {
-                    it.copy(
-                        babyInfo = babyInfo,
-                        timelineItems = timelineItems,
-                        isLoading = false,
-                        needsOnboarding = false,
-                        hasMedia = mediaItems.isNotEmpty(),
-                        mediaTypeFilter = filter,
-                        monthIndex = monthIndex
-                    )
                 }
             }
         }
@@ -195,146 +205,17 @@ class HomeViewModel(
             _uiState.update { it.copy(isRefreshing = true) }
             val startedAt = System.currentTimeMillis()
             try {
-                withTimeout(8_000) {
-                    val babyInfo = babyRepository.getBabyInfoOnce()
-                    if (babyInfo == null) {
-                        _uiState.update {
-                            it.copy(needsOnboarding = true, isLoading = false)
-                        }
-                        return@withTimeout
-                    }
-                    val mediaItems = mediaRepository.getAllMediaItemsOnce()
-                    rawMediaItems.value = mediaItems
-                    val filter = filterFlow.value
-                    val filtered = mediaItems.filter { filter.matches(it.mediaType) }
-                    val timelineItems = buildTimeline(filtered, babyInfo)
-                    _uiState.update {
-                        it.copy(
-                            babyInfo = babyInfo,
-                            timelineItems = timelineItems,
-                            needsOnboarding = false,
-                            hasMedia = mediaItems.isNotEmpty(),
-                            monthIndex = buildMonthIndex(timelineItems)
-                        )
-                    }
-                }
                 val elapsed = System.currentTimeMillis() - startedAt
                 if (elapsed < 450) {
                     delay(450 - elapsed)
                 }
-            } catch (e: TimeoutCancellationException) {
-                messageEvent.trySend("刷新超时，请稍后重试")
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                messageEvent.trySend("刷新失败，请稍后重试")
             } finally {
                 _uiState.update { it.copy(isRefreshing = false) }
                 refreshMutex.unlock()
             }
         }
-    }
-
-    private fun buildTimeline(
-        mediaItems: List<MediaItem>,
-        babyInfo: BabyInfo
-    ): List<TimelineItem> {
-        val zone = ZoneId.systemDefault()
-        val dayFmt = DateTimeFormatter.ISO_LOCAL_DATE
-
-        data class DayBucket(
-            val dayKey: String,
-            val dayStart: Long,
-            val deltaDays: Int,
-            val description: String,
-            val items: List<MediaItem>
-        )
-
-        val buckets = mediaItems.groupBy { item ->
-            Instant.ofEpochMilli(item.takenAt).atZone(zone).toLocalDate()
-        }.map { (day, items) ->
-            val sorted = items.sortedByDescending { it.takenAt }
-            val anchor = sorted.first()
-            DayBucket(
-                dayKey = day.format(dayFmt),
-                dayStart = day.atStartOfDay(zone).toInstant().toEpochMilli(),
-                deltaDays = CalculateRelativeTimeUseCase.calculateDeltaDays(
-                    anchor.takenAt, babyInfo.birthDate
-                ),
-                description = CalculateRelativeTimeUseCase.generateRelativeDescription(
-                    anchor.takenAt, babyInfo.birthDate
-                ),
-                items = sorted
-            )
-        }.sortedWith(
-            compareByDescending<DayBucket> { it.deltaDays }
-                .thenByDescending { it.dayStart }
-        )
-
-        val dayItems: List<TimelineItem> = buckets.map { b ->
-            if (b.items.size == 1) {
-                TimelineItem.Media(
-                    mediaItem = b.items.first(),
-                    relativeDescription = b.description,
-                    deltaDays = b.deltaDays
-                )
-            } else {
-                TimelineItem.DayGroup(
-                    dayKey = b.dayKey,
-                    dayStartMillis = b.dayStart,
-                    relativeDescription = b.description,
-                    deltaDays = b.deltaDays,
-                    mediaItems = b.items
-                )
-            }
-        }
-
-        val birthMarker = TimelineItem.BirthMarker(
-            birthDate = babyInfo.birthDate,
-            babyName = babyInfo.name
-        )
-        val insertIndex = dayItems.indexOfLast {
-            when (it) {
-                is TimelineItem.Media -> it.deltaDays >= 0
-                is TimelineItem.DayGroup -> it.deltaDays >= 0
-                is TimelineItem.BirthMarker -> false
-            }
-        } + 1
-        val result = dayItems.toMutableList()
-        result.add(insertIndex.coerceIn(0, result.size), birthMarker)
-        return result
-    }
-
-    private fun buildMonthIndex(timelineItems: List<TimelineItem>): List<MonthIndexEntry> {
-        val zone = ZoneId.systemDefault()
-        data class Acc(val count: Int, val firstIndex: Int)
-        val map = linkedMapOf<YearMonth, Acc>()
-        timelineItems.forEachIndexed { index, item ->
-            val (millis, itemCount) = when (item) {
-                is TimelineItem.Media -> item.mediaItem.takenAt to 1
-                is TimelineItem.DayGroup -> item.dayStartMillis to item.mediaItems.size
-                is TimelineItem.BirthMarker -> return@forEachIndexed
-            }
-            val ym = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate().let {
-                YearMonth.of(it.year, it.month)
-            }
-            val existing = map[ym]
-            if (existing == null) {
-                map[ym] = Acc(count = itemCount, firstIndex = index)
-            } else {
-                map[ym] = existing.copy(count = existing.count + itemCount)
-            }
-        }
-        return map.entries
-            .sortedByDescending { it.key }
-            .map { (ym, acc) ->
-                MonthIndexEntry(
-                    key = "%04d-%02d".format(ym.year, ym.monthValue),
-                    label = "${ym.year}年${ym.monthValue}月",
-                    count = acc.count,
-                    listIndex = acc.firstIndex
-                )
-            }
     }
 
     fun setMediaTypeFilter(filter: MediaTypeFilter) {
@@ -369,12 +250,12 @@ class HomeViewModel(
         }
     }
 
-    fun consumeScrollToIndex() {
-        _uiState.update { it.copy(scrollToIndex = null) }
-    }
-
     fun consumeSyncDialog() {
         _uiState.update { it.copy(syncDialog = syncDialogQueue.pollFirst()) }
+    }
+
+    fun consumeScrollToIndex() {
+        _uiState.update { it.copy(scrollToIndex = null) }
     }
 
     fun enterSelectionMode(initialId: Long? = null) {
@@ -470,29 +351,15 @@ class HomeViewModel(
         viewModelScope.launch {
             val babyInfo = babyRepository.getBabyInfoOnce()
             if (babyInfo == null) {
-                MediaFileHelper.deleteCaptureUriString(appContext, captured.uri)
                 messageEvent.trySend("请先完善宝宝信息")
                 return@launch
             }
             if (captured.takenAt > System.currentTimeMillis() + 60_000) {
-                MediaFileHelper.deleteCaptureUriString(appContext, captured.uri)
                 messageEvent.trySend("拍摄时间不能是未来时间")
                 return@launch
             }
-            try {
-                insertCaptured(captured, babyInfo.id)
-                hideUploadSheet()
-                messageEvent.trySend(
-                    when (captured.mediaType) {
-                        MediaType.PHOTO -> "照片已添加"
-                        MediaType.VIDEO -> "视频已添加"
-                        MediaType.AUDIO -> "音频已添加"
-                    }
-                )
-            } catch (_: Exception) {
-                MediaFileHelper.deleteCaptureUriString(appContext, captured.uri)
-                messageEvent.trySend("保存失败，请重试")
-            }
+            insertCaptured(captured, babyInfo.id)
+            hideUploadSheet()
         }
     }
 
@@ -526,33 +393,47 @@ class HomeViewModel(
                     )
                 }
 
-                var success = 0
                 var failed = 0
+                val preparedMedia = mutableListOf<CapturedMedia>()
 
                 limited.forEachIndexed { index, uri ->
                     _uiState.update {
                         it.copy(importCurrent = index + 1, importTotal = limited.size)
                     }
-                    val prepared = withContext(Dispatchers.IO) {
-                        MediaImportHelper.prepareFromUri(
+                    val prepared = MediaImportHelper.prepareFromUri(
                             context = appContext,
                             sourceUri = uri,
                             defaultMime = "image/jpeg",
                             alreadyInternal = false
-                        )
-                    }
+                    )
                     when (prepared) {
-                        is MediaImportHelper.PrepareResult.Success -> {
-                            try {
-                                insertCaptured(prepared.media, babyInfo.id)
-                                success++
-                            } catch (_: Exception) {
-                                MediaFileHelper.deleteInternalUri(appContext, prepared.media.uri)
-                                failed++
-                            }
-                        }
+                        is MediaImportHelper.PrepareResult.Success -> preparedMedia += prepared.media
                         is MediaImportHelper.PrepareResult.Failure -> failed++
                     }
+                }
+
+                val success = if (preparedMedia.isEmpty()) 0 else try {
+                    mediaRepository.insertAll(preparedMedia.map { captured ->
+                        MediaItem(
+                            uri = captured.uri,
+                            mediaType = captured.mediaType,
+                            takenAt = captured.takenAt,
+                            mimeType = captured.mimeType,
+                            fileSize = captured.fileSize,
+                            durationMs = captured.durationMs,
+                            thumbnailUri = captured.thumbnailUri,
+                            babyId = babyInfo.id,
+                            timeSource = captured.timeSource
+                        )
+                    })
+                    preparedMedia.size
+                } catch (_: Exception) {
+                    preparedMedia.forEach { media ->
+                        MediaFileHelper.deleteInternalUri(appContext, media.uri)
+                        MediaFileHelper.deleteInternalUri(appContext, media.thumbnailUri)
+                    }
+                    failed += preparedMedia.size
+                    0
                 }
 
                 val total = limited.size
@@ -583,6 +464,7 @@ class HomeViewModel(
             mimeType = captured.mimeType,
             fileSize = captured.fileSize,
             durationMs = captured.durationMs,
+            thumbnailUri = captured.thumbnailUri,
             babyId = babyId,
             timeSource = captured.timeSource
         )
@@ -617,11 +499,12 @@ class HomeViewModel(
     }
 
     fun requestEdit(id: Long) {
-        val mediaItem = findMediaInTimeline(id) ?: return
-        _uiState.value = _uiState.value.copy(
-            longPressedMediaId = null,
-            editingMediaItem = mediaItem
-        )
+        viewModelScope.launch {
+            val mediaItem = mediaRepository.getById(id) ?: return@launch
+            _uiState.update {
+                it.copy(longPressedMediaId = null, editingMediaItem = mediaItem)
+            }
+        }
     }
 
     fun findMediaInTimeline(id: Long): MediaItem? {
@@ -690,12 +573,17 @@ class HomeViewModel(
         messageEvent.trySend("已切换到「${next.label}」")
     }
 
+    fun commitDensity(density: TimelineDensity) {
+        if (_uiState.value.density == density) return
+        persistDensity(density)
+        messageEvent.trySend("已切换到「${density.label}」")
+    }
+
     fun onPinchZoom(zoom: Float) {
         val scale = (_uiState.value.densityScale * zoom).coerceIn(0.4f, 2.0f)
-        val density = TimelineDensity.fromScale(scale)
         _uiState.value = _uiState.value.copy(
             densityScale = scale,
-            density = density,
+            density = TimelineDensity.fromScale(scale),
             isPinching = true
         )
     }

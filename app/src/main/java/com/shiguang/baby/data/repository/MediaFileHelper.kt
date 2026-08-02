@@ -1,6 +1,7 @@
 package com.shiguang.baby.data.repository
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -91,6 +92,16 @@ object MediaFileHelper {
             "${context.packageName}.fileprovider",
             file
         )
+    }
+
+    fun writeJpegThumbnail(context: Context, bitmap: Bitmap): String? = try {
+        val file = createCaptureFile(context, "SHIGUANG_THUMB", ".jpg")
+        FileOutputStream(file).use { output ->
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output)) return null
+        }
+        toFileProviderUri(context, file).toString()
+    } catch (_: Exception) {
+        null
     }
 
     /**

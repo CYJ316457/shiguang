@@ -3,10 +3,12 @@ package com.shiguang.baby.data.repository
 import android.content.Context
 import android.net.Uri
 import com.shiguang.baby.data.database.dao.MediaItemDao
+import com.shiguang.baby.data.database.entity.HomeMediaItemRow
 import com.shiguang.baby.data.database.entity.MediaItemEntity
 import com.shiguang.baby.domain.model.MediaItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
@@ -22,6 +24,11 @@ class MediaRepository(
             entities.map { it.toDomain() }
         }
     }
+
+    fun getHomeMediaItems(): Flow<List<MediaItem>> =
+        mediaItemDao.getHomeMediaItems()
+            .map { rows -> rows.map(HomeMediaItemRow::toDomain) }
+            .flowOn(Dispatchers.Default)
 
     suspend fun getAllMediaItemsOnce(): List<MediaItem> {
         return mediaItemDao.getAllMediaItemsOnce().map { it.toDomain() }
@@ -39,7 +46,7 @@ class MediaRepository(
         return mediaItemDao.getDirty().map { it.toDomain() }
     }
 
-    suspend fun insert(mediaItem: MediaItem): Long = withContext(Dispatchers.IO) {
+    suspend fun insert(mediaItem: MediaItem): Long {
         val now = System.currentTimeMillis()
         val withIdentity = mediaItem.copy(
             uuid = mediaItem.uuid.ifBlank { UUID.randomUUID().toString() },
@@ -48,10 +55,26 @@ class MediaRepository(
             syncDirty = true,
             contentHash = mediaItem.contentHash ?: computeContentHash(mediaItem.uri)
         )
-        mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity))
+        return mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity))
     }
 
-    suspend fun update(mediaItem: MediaItem) = withContext(Dispatchers.IO) {
+    suspend fun insertAll(mediaItems: List<MediaItem>): List<Long> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        mediaItemDao.insertAll(
+            mediaItems.map { item ->
+                val withIdentity = item.copy(
+                    uuid = item.uuid.ifBlank { UUID.randomUUID().toString() },
+                    createdAt = if (item.createdAt > 0) item.createdAt else now,
+                    updatedAt = if (item.updatedAt > 0) item.updatedAt else now,
+                    syncDirty = true,
+                    contentHash = item.contentHash ?: computeContentHash(item.uri)
+                )
+                MediaItemEntity.fromDomain(withIdentity)
+            }
+        )
+    }
+
+    suspend fun update(mediaItem: MediaItem) {
         val old = mediaItemDao.getById(mediaItem.id)?.toDomain()
         val now = System.currentTimeMillis()
         val uriChanged = old != null && old.uri != mediaItem.uri
@@ -127,7 +150,7 @@ class MediaRepository(
         }
     }
 
-    private fun computeContentHash(uriString: String): String? {
+    fun computeContentHash(uriString: String): String? {
         return try {
             val uri = Uri.parse(uriString)
             val file = MediaFileHelper.resolveFile(appContext, uri)
@@ -152,7 +175,7 @@ class MediaRepository(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    suspend fun ensureContentHashes() = withContext(Dispatchers.IO) {
+    suspend fun ensureContentHashes() {
         val all = mediaItemDao.getAllMediaItemsOnce()
         for (entity in all) {
             if (!entity.contentHash.isNullOrBlank()) continue
