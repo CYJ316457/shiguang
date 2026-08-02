@@ -1,5 +1,6 @@
 package com.shiguang.baby.data.baidu
 
+import android.util.Log
 import com.shiguang.baby.domain.sync.REMOTE_FILES
 import com.shiguang.baby.domain.sync.REMOTE_LATEST
 import com.shiguang.baby.domain.sync.REMOTE_ROOT
@@ -177,7 +178,29 @@ class BaiduPanClient(
                 )
                 .build()
             val upReq = Request.Builder().url(upUrl).post(partBody).build()
-            http.newCall(upReq).execute().use { resp ->
+            val response = try {
+                BaiduDnsRetry.execute(
+                    host = upReq.url.host,
+                    onRetry = { attempt, maxAttempts, error ->
+                        Log.w(
+                            TAG,
+                            "百度分片上传域名解析失败，准备重试：part=$uploadedParts " +
+                                "attempt=$attempt/$maxAttempts host=${upReq.url.host}",
+                            error
+                        )
+                    }
+                ) {
+                    http.newCall(upReq).execute()
+                }
+            } catch (error: BaiduDnsResolutionException) {
+                Log.e(
+                    TAG,
+                    "百度分片上传域名解析持续失败：part=$uploadedParts host=${upReq.url.host}",
+                    error
+                )
+                throw error
+            }
+            response.use { resp ->
                 if (!resp.isSuccessful) throw Exception("分片上传失败 HTTP ${resp.code}")
             }
             uploadedParts++
@@ -208,5 +231,9 @@ class BaiduPanClient(
         val d = MessageDigest.getInstance("MD5")
         d.update(bytes)
         return d.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private companion object {
+        const val TAG = "BaiduPanClient"
     }
 }
