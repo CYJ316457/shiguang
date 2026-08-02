@@ -10,6 +10,7 @@ import com.shiguang.baby.data.repository.BabyRepository
 import com.shiguang.baby.data.repository.MediaFileHelper
 import com.shiguang.baby.data.repository.MediaImportHelper
 import com.shiguang.baby.data.repository.MediaRepository
+import com.shiguang.baby.data.sync.SyncCoordinator
 import com.shiguang.baby.domain.model.BabyInfo
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
@@ -17,6 +18,10 @@ import com.shiguang.baby.domain.model.TimeSource
 import com.shiguang.baby.domain.model.TimelineDensity
 import com.shiguang.baby.domain.model.TimelineDensity.Companion.toScale
 import com.shiguang.baby.domain.model.TimelineItem
+import com.shiguang.baby.domain.sync.HomeSyncDialog
+import com.shiguang.baby.domain.sync.HomeSyncIndicator
+import com.shiguang.baby.domain.sync.toHomeSyncDialog
+import com.shiguang.baby.domain.sync.toHomeSyncIndicator
 import com.shiguang.baby.domain.usecase.CalculateRelativeTimeUseCase
 import com.shiguang.baby.ui.upload.CapturedMedia
 import kotlinx.coroutines.CancellationException
@@ -85,13 +90,16 @@ data class HomeUiState(
     val selectionMode: Boolean = false,
     val selectedIds: Set<Long> = emptySet(),
     val pendingBatchDelete: Boolean = false,
-    val scrollToIndex: Int? = null
+    val scrollToIndex: Int? = null,
+    val syncIndicator: HomeSyncIndicator? = null,
+    val syncDialog: HomeSyncDialog? = null
 )
 
 class HomeViewModel(
     private val babyRepository: BabyRepository,
     private val mediaRepository: MediaRepository,
-    private val appContext: Context
+    private val appContext: Context,
+    private val syncCoordinator: SyncCoordinator
 ) : ViewModel() {
 
     private val prefs by lazy {
@@ -155,6 +163,18 @@ class HomeViewModel(
                         monthIndex = monthIndex
                     )
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            syncCoordinator.progress.collect { progress ->
+                _uiState.update { it.copy(syncIndicator = progress.toHomeSyncIndicator()) }
+            }
+        }
+
+        viewModelScope.launch {
+            syncCoordinator.resultEvents.collect { event ->
+                _uiState.update { it.copy(syncDialog = event.toHomeSyncDialog()) }
             }
         }
     }
@@ -341,6 +361,10 @@ class HomeViewModel(
 
     fun consumeScrollToIndex() {
         _uiState.update { it.copy(scrollToIndex = null) }
+    }
+
+    fun consumeSyncDialog() {
+        _uiState.update { it.copy(syncDialog = null) }
     }
 
     fun enterSelectionMode(initialId: Long? = null) {
@@ -686,7 +710,12 @@ class HomeViewModel(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             val app = ShiGuangApp.instance
-            return HomeViewModel(app.babyRepository, app.mediaRepository, app.applicationContext) as T
+            return HomeViewModel(
+                app.babyRepository,
+                app.mediaRepository,
+                app.applicationContext,
+                app.syncCoordinator
+            ) as T
         }
     }
 }
