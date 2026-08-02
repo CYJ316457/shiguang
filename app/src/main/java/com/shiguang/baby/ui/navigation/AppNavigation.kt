@@ -73,6 +73,9 @@ fun AppNavigation() {
                 },
                 onOpenShareTimeline = {
                     navController.navigate(Routes.SHARE_TIMELINE)
+                },
+                onOpenBaiduSync = {
+                    navController.navigate(Routes.BAIDU_SYNC)
                 }
             )
         }

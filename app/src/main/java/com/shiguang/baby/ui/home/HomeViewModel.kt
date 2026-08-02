@@ -10,6 +10,7 @@ import com.shiguang.baby.data.repository.BabyRepository
 import com.shiguang.baby.data.repository.MediaFileHelper
 import com.shiguang.baby.data.repository.MediaImportHelper
 import com.shiguang.baby.data.repository.MediaRepository
+import com.shiguang.baby.data.sync.SyncCoordinator
 import com.shiguang.baby.domain.model.BabyInfo
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
@@ -17,6 +18,10 @@ import com.shiguang.baby.domain.model.TimeSource
 import com.shiguang.baby.domain.model.TimelineDensity
 import com.shiguang.baby.domain.model.TimelineDensity.Companion.toScale
 import com.shiguang.baby.domain.model.TimelineItem
+import com.shiguang.baby.domain.sync.HomeSyncDialog
+import com.shiguang.baby.domain.sync.HomeSyncIndicator
+import com.shiguang.baby.domain.sync.toHomeSyncDialog
+import com.shiguang.baby.domain.sync.toHomeSyncIndicator
 import com.shiguang.baby.domain.usecase.CalculateRelativeTimeUseCase
 import com.shiguang.baby.ui.upload.CapturedMedia
 import kotlinx.coroutines.CancellationException
@@ -37,6 +42,7 @@ import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.ArrayDeque
 
 enum class MediaTypeFilter(val label: String) {
     ALL("全部"),
@@ -85,13 +91,16 @@ data class HomeUiState(
     val selectionMode: Boolean = false,
     val selectedIds: Set<Long> = emptySet(),
     val pendingBatchDelete: Boolean = false,
-    val scrollToIndex: Int? = null
+    val scrollToIndex: Int? = null,
+    val syncIndicator: HomeSyncIndicator? = null,
+    val syncDialog: HomeSyncDialog? = null
 )
 
 class HomeViewModel(
     private val babyRepository: BabyRepository,
     private val mediaRepository: MediaRepository,
-    private val appContext: Context
+    private val appContext: Context,
+    private val syncCoordinator: SyncCoordinator
 ) : ViewModel() {
 
     private val prefs by lazy {
@@ -103,6 +112,7 @@ class HomeViewModel(
 
     private val rawMediaItems = MutableStateFlow<List<MediaItem>>(emptyList())
     private val filterFlow = MutableStateFlow(MediaTypeFilter.ALL)
+    private val syncDialogQueue = ArrayDeque<HomeSyncDialog>()
 
     private val refreshMutex = Mutex()
     private val importMutex = Mutex()
@@ -154,6 +164,26 @@ class HomeViewModel(
                         mediaTypeFilter = filter,
                         monthIndex = monthIndex
                     )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            syncCoordinator.progress.collect { progress ->
+                _uiState.update { it.copy(syncIndicator = progress.toHomeSyncIndicator()) }
+            }
+        }
+
+        viewModelScope.launch {
+            syncCoordinator.resultEvents.collect { event ->
+                val dialog = event.toHomeSyncDialog()
+                _uiState.update { state ->
+                    if (state.syncDialog == null) {
+                        state.copy(syncDialog = dialog)
+                    } else {
+                        syncDialogQueue.addLast(dialog)
+                        state
+                    }
                 }
             }
         }
@@ -341,6 +371,10 @@ class HomeViewModel(
 
     fun consumeScrollToIndex() {
         _uiState.update { it.copy(scrollToIndex = null) }
+    }
+
+    fun consumeSyncDialog() {
+        _uiState.update { it.copy(syncDialog = syncDialogQueue.pollFirst()) }
     }
 
     fun enterSelectionMode(initialId: Long? = null) {
@@ -686,7 +720,12 @@ class HomeViewModel(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             val app = ShiGuangApp.instance
-            return HomeViewModel(app.babyRepository, app.mediaRepository, app.applicationContext) as T
+            return HomeViewModel(
+                app.babyRepository,
+                app.mediaRepository,
+                app.applicationContext,
+                app.syncCoordinator
+            ) as T
         }
     }
 }

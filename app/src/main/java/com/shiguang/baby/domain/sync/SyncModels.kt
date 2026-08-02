@@ -107,4 +107,9 @@ sealed class SyncProgress {
     data class Failed(val message: String) : SyncProgress()
 }
 
+sealed class SyncResultEvent {
+    data class Completed(val message: String) : SyncResultEvent()
+    data class Failed(val message: String) : SyncResultEvent()
+}
+
 class NeedLoginException : Exception("需要先登录百度网盘")
