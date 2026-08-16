@@ -5,6 +5,7 @@ import android.net.Uri
 import com.shiguang.baby.data.database.dao.MediaItemDao
 import com.shiguang.baby.data.database.entity.HomeMediaItemRow
 import com.shiguang.baby.data.database.entity.MediaItemEntity
+import com.shiguang.baby.data.sync.DeleteLogStore
 import com.shiguang.baby.domain.model.MediaItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -17,7 +18,8 @@ import java.util.UUID
 class MediaRepository(
     private val mediaItemDao: MediaItemDao,
     private val appContext: Context,
-    private val onDataChanged: () -> Unit = {}
+    private val onDataChanged: () -> Unit = {},
+    private val deleteLog: DeleteLogStore? = null
 ) {
 
     fun getAllMediaItems(): Flow<List<MediaItem>> {
@@ -148,6 +150,7 @@ class MediaRepository(
         val old = mediaItemDao.getById(id)?.toDomain()
         mediaItemDao.deleteById(id)
         if (old != null) {
+            deleteLog?.record(listOf(old.uuid))
             MediaFileHelper.deleteInternalUri(appContext, old.uri)
             MediaFileHelper.deleteInternalUri(appContext, old.thumbnailUri)
         }
@@ -162,7 +165,17 @@ class MediaRepository(
             MediaFileHelper.deleteInternalUri(appContext, old.uri)
             MediaFileHelper.deleteInternalUri(appContext, old.thumbnailUri)
         }
+        if (files.isNotEmpty()) {
+            deleteLog?.record(files.map { it.uuid })
+        }
         onDataChanged()
+    }
+
+    /** 按 uuid 删除（同步通道使用）；内部复用 deleteByIds，日志只记一次。 */
+    suspend fun deleteByUuids(uuids: Collection<String>) {
+        if (uuids.isEmpty()) return
+        val ids = uuids.mapNotNull { uuid -> mediaItemDao.getByUuid(uuid)?.id }
+        deleteByIds(ids)
     }
 
     fun computeContentHash(uriString: String): String? {

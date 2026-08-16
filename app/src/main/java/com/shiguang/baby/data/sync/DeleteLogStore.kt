@@ -3,7 +3,8 @@ package com.shiguang.baby.data.sync
 import org.json.JSONObject
 import java.io.File
 
-/** 删除日志：uuid -> deletedAtMillis。两条同步通道（局域网、百度网盘）共用。 */
+/** 删除日志：uuid -> deletedAtMillis。两条同步通道（局域网、百度网盘）共用。
+ *  每个文件只应创建一个实例（实例级锁）。 */
 class DeleteLogStore(private val storeFile: File) {
 
     fun all(): Map<String, Long> = synchronized(this) {
@@ -38,7 +39,12 @@ class DeleteLogStore(private val storeFile: File) {
             val map = all().toMutableMap()
             block(map)
             storeFile.parentFile?.mkdirs()
-            storeFile.writeText(DeleteLogCodec.encode(map))
+            val tmp = File(storeFile.parentFile, storeFile.name + ".tmp")
+            tmp.writeText(DeleteLogCodec.encode(map))
+            if (!tmp.renameTo(storeFile)) {
+                tmp.delete()
+                storeFile.writeText(DeleteLogCodec.encode(map))
+            }
         }
     }
 }

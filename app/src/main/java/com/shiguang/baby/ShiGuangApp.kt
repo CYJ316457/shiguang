@@ -10,6 +10,7 @@ import com.shiguang.baby.data.baidu.BaiduTokenStore
 import com.shiguang.baby.data.database.AppDatabase
 import com.shiguang.baby.data.repository.BabyRepository
 import com.shiguang.baby.data.repository.MediaRepository
+import com.shiguang.baby.data.sync.DeleteLogStore
 import com.shiguang.baby.data.sync.SyncCoordinator
 import com.shiguang.baby.widget.WidgetRefreshScheduler
 
@@ -43,8 +44,9 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
 
         val database = AppDatabase.getInstance(this)
         val requestWidgetRefresh = { WidgetRefreshScheduler.request(this) }
+        val deleteLogStore = DeleteLogStore(java.io.File(filesDir, "sync/delete_log.json"))
         babyRepository = BabyRepository(database.babyInfoDao(), requestWidgetRefresh)
-        mediaRepository = MediaRepository(database.mediaItemDao(), this, requestWidgetRefresh)
+        mediaRepository = MediaRepository(database.mediaItemDao(), this, requestWidgetRefresh, deleteLogStore)
 
         val tokenStore = BaiduTokenStore(this)
         baiduAuthRepository = BaiduAuthRepository(this, tokenStore)
