@@ -11,6 +11,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -72,6 +73,21 @@ class BaiduPanClient(
                 )
             }
             out
+        }
+    }
+
+    /** 删除远端文件。filelist 为 URL 编码的 JSON 数组字符串。 */
+    suspend fun deleteFiles(remotePaths: List<String>): Boolean = withContext(Dispatchers.IO) {
+        if (remotePaths.isEmpty()) return@withContext true
+        val token = auth.getValidAccessToken()
+        val url = "https://pan.baidu.com/rest/2.0/xpan/file?method=delete&access_token=$token"
+        val body = ("filelist=" + enc(JSONArray(remotePaths).toString()))
+            .toRequestBody("application/x-www-form-urlencoded".toMediaType())
+        val req = Request.Builder().url(url).post(body).build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) return@withContext false
+            runCatching { JSONObject(text).optInt("errno", -1) == 0 }.getOrDefault(false)
         }
     }
 
