@@ -12,7 +12,7 @@ class P2pProtocolException(message: String) : Exception(message)
 object FrameCodec {
     const val TYPE_TEXT = 1
     const val TYPE_BINARY = 2
-    const val MAX_PAYLOAD_BYTES = 1 shl 20 // 1MB；二进制块 ≤512KB 由发送方保证
+    const val MAX_PAYLOAD_BYTES = 4 shl 20 // 4MB；由 HelloAck 携带全量媒体索引的需求决定（约 1 万条媒体）；二进制块 ≤512KB 由发送方保证
 
     fun encode(type: Int, payload: ByteArray): ByteArray {
         require(type in 0..255) { "帧类型非法: $type" }

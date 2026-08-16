@@ -8,8 +8,8 @@ import org.json.JSONObject
 const val P2P_PROTOCOL_VERSION = 1
 
 /**
- * 会话层消息模型。注意：各字段用位置参数构造，[t] 固定取默认值（消息类型名），
- * 放在最后以允许位置参数省略。
+ * 会话层消息模型。各字段可直接用位置参数构造；[t] 为派生 getter（消息类型名），
+ * 不进 equals/hashCode/copy，杜绝 copy 篡改类型导致静默误路由。
  */
 sealed class P2pMessage {
     abstract val t: String
@@ -18,9 +18,10 @@ sealed class P2pMessage {
         val protocolVersion: Int,
         val deviceName: String,
         val deviceId: String,
-        val pairCode: String,
-        override val t: String = "Hello"
-    ) : P2pMessage()
+        val pairCode: String
+    ) : P2pMessage() {
+        override val t: String get() = "Hello"
+    }
 
     data class HelloAck(
         val protocolVersion: Int,
@@ -31,56 +32,64 @@ sealed class P2pMessage {
         val deleteLogJson: String,
         val dirtyUuids: List<String>,
         val avatarMetaJson: String?,
-        val freeBytes: Long,
-        override val t: String = "HelloAck"
-    ) : P2pMessage()
+        val freeBytes: Long
+    ) : P2pMessage() {
+        override val t: String get() = "HelloAck"
+    }
 
     data class FileRequest(
-        val uuids: List<String>,
-        override val t: String = "FileRequest"
-    ) : P2pMessage()
+        val uuids: List<String>
+    ) : P2pMessage() {
+        override val t: String get() = "FileRequest"
+    }
 
     data class FileMeta(
         val uuid: String,
         val fileName: String,
         val mimeType: String,
         val fileSize: Long,
-        val contentHash: String?,
-        override val t: String = "FileMeta"
-    ) : P2pMessage()
+        val contentHash: String?
+    ) : P2pMessage() {
+        override val t: String get() = "FileMeta"
+    }
 
     data class FileEnd(
         val uuid: String,
-        val contentHash: String?,
-        override val t: String = "FileEnd"
-    ) : P2pMessage()
+        val contentHash: String?
+    ) : P2pMessage() {
+        override val t: String get() = "FileEnd"
+    }
 
     /** kind: MEDIA_CONTENT / BABY_BIRTH_DATE；keep: KEEP_LOCAL（发起方本机版胜）/ KEEP_PEER（对方版胜）。 */
     data class ConflictChoice(
         val uuid: String,
         val kind: String,
-        val keep: String,
-        override val t: String = "ConflictChoice"
-    ) : P2pMessage()
+        val keep: String
+    ) : P2pMessage() {
+        override val t: String get() = "ConflictChoice"
+    }
 
     data class Done(
         val uploaded: Int,
         val downloaded: Int,
         val deleted: Int,
-        val conflictCount: Int,
-        override val t: String = "Done"
-    ) : P2pMessage()
+        val conflictCount: Int
+    ) : P2pMessage() {
+        override val t: String get() = "Done"
+    }
 
     data class Cancel(
-        val reason: String,
-        override val t: String = "Cancel"
-    ) : P2pMessage()
+        val reason: String
+    ) : P2pMessage() {
+        override val t: String get() = "Cancel"
+    }
 
     data class Err(
         val code: Int,
-        val message: String,
-        override val t: String = "Err"
-    ) : P2pMessage()
+        val message: String
+    ) : P2pMessage() {
+        override val t: String get() = "Err"
+    }
 }
 
 object P2pProtocol {
@@ -143,7 +152,11 @@ object P2pProtocol {
     }
 
     fun decode(json: String): P2pMessage {
-        val o = JSONObject(json)
+        val o = try {
+            JSONObject(json)
+        } catch (e: org.json.JSONException) {
+            throw P2pProtocolException("消息不是合法 JSON: ${e.message}")
+        }
         return when (val t = o.optString("t")) {
             "Hello" -> P2pMessage.Hello(
                 protocolVersion = o.optInt("protocolVersion", 0),
@@ -155,15 +168,13 @@ object P2pProtocol {
                 protocolVersion = o.optInt("protocolVersion", 0),
                 deviceName = o.optString("deviceName"),
                 deviceId = o.optString("deviceId"),
-                babyJson = o.optString("babyJson", null)
-                    .takeIf { !it.isNullOrBlank() && it != "null" },
+                babyJson = o.optStringOrNull("babyJson"),
                 mediaIndexJson = o.optString("mediaIndexJson", "{}"),
                 deleteLogJson = o.optString("deleteLogJson", "{}"),
                 dirtyUuids = o.optJSONArray("dirtyUuids")?.let { arr ->
                     (0 until arr.length()).map { arr.optString(it) }
                 } ?: emptyList(),
-                avatarMetaJson = o.optString("avatarMetaJson", null)
-                    .takeIf { !it.isNullOrBlank() && it != "null" },
+                avatarMetaJson = o.optStringOrNull("avatarMetaJson"),
                 freeBytes = o.optLong("freeBytes", 0L)
             )
             "FileRequest" -> P2pMessage.FileRequest(
@@ -176,13 +187,11 @@ object P2pProtocol {
                 fileName = o.optString("fileName"),
                 mimeType = o.optString("mimeType"),
                 fileSize = o.optLong("fileSize"),
-                contentHash = o.optString("contentHash", null)
-                    .takeIf { !it.isNullOrBlank() && it != "null" }
+                contentHash = o.optStringOrNull("contentHash")
             )
             "FileEnd" -> P2pMessage.FileEnd(
                 uuid = o.optString("uuid"),
-                contentHash = o.optString("contentHash", null)
-                    .takeIf { !it.isNullOrBlank() && it != "null" }
+                contentHash = o.optStringOrNull("contentHash")
             )
             "ConflictChoice" -> P2pMessage.ConflictChoice(
                 uuid = o.optString("uuid"),
@@ -213,8 +222,7 @@ object P2pProtocol {
     fun decodeAvatarMeta(json: String?): AvatarMeta? = if (json.isNullOrBlank()) null else try {
         val o = JSONObject(json)
         AvatarMeta(
-            contentHash = o.optString("contentHash", null)
-                .takeIf { !it.isNullOrBlank() && it != "null" },
+            contentHash = o.optStringOrNull("contentHash"),
             extension = o.optString("extension", ".jpg"),
             updatedAt = o.optLong("updatedAt"),
             fileName = o.optString("fileName", "SYNC_$AVATAR_UUID.jpg")
@@ -223,3 +231,7 @@ object P2pProtocol {
         null
     }
 }
+
+/** 键缺失、值为 JSON null、空白或字面量 "null" 时返回 null。 */
+private fun JSONObject.optStringOrNull(key: String): String? =
+    if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() && it != "null" }

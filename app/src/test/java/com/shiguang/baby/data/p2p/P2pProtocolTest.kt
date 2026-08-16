@@ -96,4 +96,25 @@ class P2pProtocolTest {
         assertEquals(null, P2pProtocol.decodeAvatarMeta(null))
         assertEquals(null, P2pProtocol.decodeAvatarMeta("垃圾{"))
     }
+
+    @Test
+    fun `畸形JSON抛协议异常`() {
+        assertFailsWith<P2pProtocolException> { P2pProtocol.decode("垃圾{") }
+    }
+
+    @Test
+    fun `freeBytes大数值精确往返`() {
+        val msg = P2pMessage.HelloAck(
+            protocolVersion = P2P_PROTOCOL_VERSION, deviceName = "n", deviceId = "d",
+            babyJson = null, mediaIndexJson = "{}", deleteLogJson = "{}",
+            dirtyUuids = emptyList(), avatarMetaJson = null, freeBytes = 9_007_199_254_740_993L
+        )
+        assertEquals(msg, P2pProtocol.decode(P2pProtocol.encode(msg)))
+    }
+
+    @Test
+    fun `AvatarMeta空哈希往返`() {
+        val m = AvatarMeta(null, ".png", 1L, "a.png")
+        assertEquals(m, P2pProtocol.decodeAvatarMeta(P2pProtocol.encodeAvatarMeta(m)))
+    }
 }
