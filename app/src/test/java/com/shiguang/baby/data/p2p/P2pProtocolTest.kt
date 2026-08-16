@@ -80,6 +80,14 @@ class P2pProtocolTest {
     }
 
     @Test
+    fun `FilePush与BabyUpdate往返`() {
+        val p = P2pMessage.FilePush("""{"uuid":"a","file":"a.jpg"}""")
+        assertEquals(p, P2pProtocol.decode(P2pProtocol.encode(p)))
+        val b = P2pMessage.BabyUpdate("""{"uuid":"b1","name":"小宝"}""")
+        assertEquals(b, P2pProtocol.decode(P2pProtocol.encode(b)))
+    }
+
+    @Test
     fun `未知消息类型抛协议异常`() {
         assertFailsWith<P2pProtocolException> { P2pProtocol.decode("""{"t":"Nope"}""") }
     }

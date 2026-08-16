@@ -60,6 +60,20 @@ sealed class P2pMessage {
         override val t: String get() = "FileEnd"
     }
 
+    /** 发起方主动推送文件前的元数据（携带完整 SyncMediaEntry JSON，接收方据此落地入库）。 */
+    data class FilePush(
+        val entryJson: String
+    ) : P2pMessage() {
+        override val t: String get() = "FilePush"
+    }
+
+    /** 发起方把宝宝信息传给响应方（LWW 胜出或冲突裁决后）。 */
+    data class BabyUpdate(
+        val babyJson: String
+    ) : P2pMessage() {
+        override val t: String get() = "BabyUpdate"
+    }
+
     /** kind: MEDIA_CONTENT / BABY_BIRTH_DATE；keep: KEEP_LOCAL（发起方本机版胜）/ KEEP_PEER（对方版胜）。 */
     data class ConflictChoice(
         val uuid: String,
@@ -131,6 +145,8 @@ object P2pProtocol {
                 o.put("uuid", msg.uuid)
                 o.put("contentHash", msg.contentHash ?: JSONObject.NULL)
             }
+            is P2pMessage.FilePush -> o.put("entryJson", msg.entryJson)
+            is P2pMessage.BabyUpdate -> o.put("babyJson", msg.babyJson)
             is P2pMessage.ConflictChoice -> {
                 o.put("uuid", msg.uuid)
                 o.put("kind", msg.kind)
@@ -193,6 +209,8 @@ object P2pProtocol {
                 uuid = o.optString("uuid"),
                 contentHash = o.optStringOrNull("contentHash")
             )
+            "FilePush" -> P2pMessage.FilePush(entryJson = o.optString("entryJson"))
+            "BabyUpdate" -> P2pMessage.BabyUpdate(babyJson = o.optString("babyJson"))
             "ConflictChoice" -> P2pMessage.ConflictChoice(
                 uuid = o.optString("uuid"),
                 kind = o.optString("kind"),
