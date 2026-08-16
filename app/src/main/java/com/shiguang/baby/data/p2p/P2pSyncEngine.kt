@@ -1,0 +1,458 @@
+package com.shiguang.baby.data.p2p
+
+import com.shiguang.baby.data.sync.DeleteLogCodec
+import com.shiguang.baby.data.sync.SyncPackageCodec
+import com.shiguang.baby.data.sync.SyncResultNotifier
+import com.shiguang.baby.domain.p2p.AVATAR_UUID
+import com.shiguang.baby.domain.p2p.AvatarMeta
+import com.shiguang.baby.domain.p2p.P2pMergePlanner
+import com.shiguang.baby.domain.sync.ConflictKind
+import com.shiguang.baby.domain.sync.LocalSyncSnapshot
+import com.shiguang.baby.domain.sync.SyncBaby
+import com.shiguang.baby.domain.sync.SyncConflict
+import com.shiguang.baby.domain.sync.SyncMediaEntry
+import com.shiguang.baby.domain.sync.SyncMediaIndex
+import com.shiguang.baby.domain.sync.SyncResultEvent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.security.MessageDigest
+
+data class P2pSyncSummary(
+    val uploaded: Int = 0,
+    val downloaded: Int = 0,
+    val deleted: Int = 0,
+    val conflictCount: Int = 0
+)
+
+sealed class P2pProgress {
+    data object Idle : P2pProgress()
+    data object Exchanging : P2pProgress()
+    data object Merging : P2pProgress()
+    data class Transferring(val label: String, val current: Int, val total: Int) : P2pProgress()
+    data class Conflicting(val pending: Int) : P2pProgress()
+    data class Done(val summary: P2pSyncSummary) : P2pProgress()
+    data class Failed(val message: String) : P2pProgress()
+}
+
+class P2pCancelled(message: String) : Exception(message)
+
+/**
+ * 面对面同步会话引擎（单驱动模型）：
+ * 发起方是唯一驱动者——基于同一份交换快照代算对方计划（planner 镜像调用，两端计划互补），
+ * 依次完成冲突裁决→拉取→推送→baby→Done；响应方是纯 serve 循环，不主动发起任何请求。
+ * 所有阻塞收发包裹在 Dispatchers.IO；取消/断开依赖 P2pConnection.close() 解除阻塞读。
+ */
+class P2pSyncEngine(private val store: P2pLocalStore) {
+
+    private val _progress = MutableStateFlow<P2pProgress>(P2pProgress.Idle)
+    val progress: StateFlow<P2pProgress> = _progress.asStateFlow()
+
+    private val resultNotifier = SyncResultNotifier()
+    val resultEvents: Flow<SyncResultEvent> = resultNotifier.events
+
+    private val chunkBuf = ByteArray(512 * 1024)
+
+    suspend fun runInitiator(
+        conn: P2pConnection,
+        pairCode: String,
+        deviceName: String,
+        deviceId: String,
+        resolveConflicts: suspend (List<SyncConflict>) -> Map<String, String>
+    ): P2pProgress = withContext(Dispatchers.IO) {
+        var downloaded = 0
+        var uploaded = 0
+        var deletedCount = 0
+        try {
+            conn.sendText(P2pProtocol.encode(P2pMessage.Hello(P2P_PROTOCOL_VERSION, deviceName, deviceId, pairCode)))
+            val ackText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
+            val ack = P2pProtocol.decode(ackText) as? P2pMessage.HelloAck
+                ?: throw P2pProtocolException("期望 HelloAck")
+            if (ack.protocolVersion != P2P_PROTOCOL_VERSION) {
+                conn.sendText(P2pProtocol.encode(P2pMessage.Err(P2pProtocol.ERR_VERSION, "协议版本不一致，请双方升级 App")))
+                throw P2pProtocolException("协议版本不一致")
+            }
+            _progress.value = P2pProgress.Exchanging
+            val mySnapshot = store.buildSnapshot()
+            val myDirty = store.dirtyUuids()
+            val myDeleteLog = store.deleteLog()
+            val myAvatar = store.avatarMeta()
+            conn.sendText(P2pProtocol.encode(buildHelloAck(mySnapshot, myDirty, myDeleteLog, myAvatar, deviceName, deviceId)))
+
+            _progress.value = P2pProgress.Merging
+            val peerSnapshot = decodePeerSnapshot(ack)
+            val peerDirty = ack.dirtyUuids.toSet()
+            val peerDeleteLog = DeleteLogCodec.decode(ack.deleteLogJson)
+            val peerAvatar = P2pProtocol.decodeAvatarMeta(ack.avatarMetaJson)
+            val myPlan = P2pMergePlanner.plan(mySnapshot, peerSnapshot, myDirty, peerDirty, myDeleteLog, peerDeleteLog, myAvatar, peerAvatar)
+            // 代算对方计划（同一份快照镜像调用；planner 两端互补已由双视角测试保证）
+            val peerPlan = P2pMergePlanner.plan(peerSnapshot, mySnapshot, peerDirty, myDirty, peerDeleteLog, myDeleteLog, peerAvatar, myAvatar)
+
+            // 冲突裁决（传输前完成，响应方在 serve 循环阻塞读等待，属正常等待）
+            val choices: Map<String, String> = if (myPlan.conflicts.isNotEmpty()) {
+                _progress.value = P2pProgress.Conflicting(myPlan.conflicts.size)
+                resolveConflicts(myPlan.conflicts)
+            } else emptyMap()
+            var babyKeepPeer = false
+            var babyKeepLocal = false
+            for (conflict in myPlan.conflicts) {
+                val keep = choices[conflict.uuid] ?: continue
+                conn.sendText(P2pProtocol.encode(P2pMessage.ConflictChoice(conflict.uuid, conflict.kind.name, keep)))
+                if (conflict.kind == ConflictKind.BABY_BIRTH_DATE) {
+                    when (keep) {
+                        P2pProtocol.KEEP_PEER -> babyKeepPeer = true
+                        P2pProtocol.KEEP_LOCAL -> babyKeepLocal = true
+                    }
+                }
+            }
+
+            // 拉取：myPlan.toPull + 头像 + 媒体冲突中对方胜出的文件
+            val pullList = myPlan.toPull.toMutableList()
+            if (myPlan.avatarPull) pullList += avatarEntry(peerAvatar)
+            pullList += myPlan.conflicts.mapNotNull { c ->
+                if (c.kind == ConflictKind.MEDIA_CONTENT && choices[c.uuid] == P2pProtocol.KEEP_PEER) c.remoteMedia else null
+            }
+            ensureSpace(pullList)
+            pullFiles(conn, pullList) { downloaded += it }
+
+            // 推送：对方计划的 toPull + 头像 + 媒体冲突中本机胜出的文件（对方需要）
+            val pushList = peerPlan.toPull.toMutableList()
+            if (peerPlan.avatarPull) pushList += avatarEntry(myAvatar)
+            pushList += myPlan.conflicts.mapNotNull { c ->
+                if (c.kind == ConflictKind.MEDIA_CONTENT && choices[c.uuid] == P2pProtocol.KEEP_LOCAL) c.localMedia else null
+            }
+            pushFiles(conn, pushList) { uploaded += it }
+
+            // baby：对方需要的我的 baby（对方视角 babyApplyPeer，或出生日期冲突本机胜）
+            val babyForPeer = peerPlan.babyApplyPeer ?: mySnapshot.baby?.takeIf { babyKeepLocal }
+            if (babyForPeer != null) {
+                conn.sendText(P2pProtocol.encode(P2pMessage.BabyUpdate(SyncPackageCodec.encodeBaby(babyForPeer))))
+            }
+
+            // 应用本地
+            deletedCount = myPlan.toDeleteLocal.size
+            if (myPlan.toDeleteLocal.isNotEmpty()) store.deleteLocal(myPlan.toDeleteLocal)
+            for (meta in myPlan.metaApplyPeerWins) store.applyMeta(meta)
+            when {
+                babyKeepPeer -> peerSnapshot.baby?.let { store.applyBaby(it) }
+                !babyKeepLocal -> myPlan.babyApplyPeer?.let { store.applyBaby(it) }
+            }
+
+            val summary = P2pSyncSummary(uploaded, downloaded, deletedCount, myPlan.conflicts.size)
+            conn.sendText(P2pProtocol.encode(P2pMessage.Done(summary.uploaded, summary.downloaded, summary.deleted, summary.conflictCount)))
+            val finalText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
+            (P2pProtocol.decode(finalText) as? P2pMessage.Done)
+                ?: throw P2pProtocolException("期望 Done")
+            finishDone(summary)
+        } catch (e: P2pCancelled) {
+            finishFailed("同步已取消")
+        } catch (e: CancellationException) {
+            runCatching { conn.close() }
+            throw e
+        } catch (e: Exception) {
+            runCatching { conn.sendText(P2pProtocol.encode(P2pMessage.Cancel(e.message ?: "错误"))) }
+            finishFailed(e.message ?: "同步失败")
+        } finally {
+            runCatching { conn.close() }
+        }
+    }
+
+    suspend fun runResponder(
+        conn: P2pConnection,
+        expectedPairCode: String,
+        deviceName: String,
+        deviceId: String
+    ): P2pProgress = withContext(Dispatchers.IO) {
+        var downloaded = 0
+        var uploaded = 0
+        var deletedCount = 0
+        try {
+            val helloText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
+            val hello = P2pProtocol.decode(helloText) as? P2pMessage.Hello
+                ?: throw P2pProtocolException("期望 Hello")
+            if (hello.protocolVersion != P2P_PROTOCOL_VERSION) {
+                conn.sendText(P2pProtocol.encode(P2pMessage.Err(P2pProtocol.ERR_VERSION, "协议版本不一致，请双方升级 App")))
+                throw P2pProtocolException("协议版本不一致")
+            }
+            if (hello.pairCode != expectedPairCode) {
+                conn.sendText(P2pProtocol.encode(P2pMessage.Err(P2pProtocol.ERR_PAIR_CODE, "配对码错误")))
+                throw P2pProtocolException("配对码错误")
+            }
+            _progress.value = P2pProgress.Exchanging
+            val mySnapshot = store.buildSnapshot()
+            val myDirty = store.dirtyUuids()
+            val myDeleteLog = store.deleteLog()
+            val myAvatar = store.avatarMeta()
+            conn.sendText(P2pProtocol.encode(buildHelloAck(mySnapshot, myDirty, myDeleteLog, myAvatar, deviceName, deviceId)))
+            val ackText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
+            val ack = P2pProtocol.decode(ackText) as? P2pMessage.HelloAck
+                ?: throw P2pProtocolException("期望 HelloAck")
+
+            _progress.value = P2pProgress.Merging
+            val peerSnapshot = decodePeerSnapshot(ack)
+            val peerDirty = ack.dirtyUuids.toSet()
+            val peerDeleteLog = DeleteLogCodec.decode(ack.deleteLogJson)
+            val peerAvatar = P2pProtocol.decodeAvatarMeta(ack.avatarMetaJson)
+            val myPlan = P2pMergePlanner.plan(mySnapshot, peerSnapshot, myDirty, peerDirty, myDeleteLog, peerDeleteLog, myAvatar, peerAvatar)
+
+            // serve 循环：响应发起方的一切驱动，不主动发起请求
+            var babyUpdatedByPush = false
+            loop@ while (true) {
+                val text = conn.receiveText() ?: throw P2pProtocolException("连接中断")
+                when (val msg = P2pProtocol.decode(text)) {
+                    is P2pMessage.ConflictChoice -> Unit // 裁决结果由发起方的拉取/推送/BabyUpdate 体现，本地无需动作
+                    is P2pMessage.FileRequest -> uploaded += serveRequest(conn, msg.uuids)
+                    is P2pMessage.FilePush -> {
+                        val entry = decodeEntryJson(msg.entryJson)
+                        if (entry != null) {
+                            _progress.value = P2pProgress.Transferring("接收推送", downloaded + 1, 0)
+                            if (receiveFileBody(conn, entry)) downloaded++
+                        } else {
+                            skipFileBody(conn) // 元数据损坏：仍需消费文件体，避免二进制帧错位到 serve 循环
+                        }
+                    }
+                    is P2pMessage.BabyUpdate -> {
+                        val baby = runCatching { SyncPackageCodec.decodeBaby(msg.babyJson) }.getOrNull()
+                        if (baby != null) store.applyBaby(baby)
+                        babyUpdatedByPush = true
+                    }
+                    is P2pMessage.Done -> break@loop
+                    is P2pMessage.Cancel -> throw P2pCancelled(msg.reason)
+                    is P2pMessage.Err -> throw P2pProtocolException(msg.message)
+                    else -> throw P2pProtocolException("意外的消息 ${msg.t}")
+                }
+            }
+
+            // 应用本地
+            deletedCount = myPlan.toDeleteLocal.size
+            if (myPlan.toDeleteLocal.isNotEmpty()) store.deleteLocal(myPlan.toDeleteLocal)
+            for (meta in myPlan.metaApplyPeerWins) store.applyMeta(meta)
+            if (!babyUpdatedByPush) myPlan.babyApplyPeer?.let { store.applyBaby(it) }
+
+            val summary = P2pSyncSummary(uploaded, downloaded, deletedCount, myPlan.conflicts.size)
+            conn.sendText(P2pProtocol.encode(P2pMessage.Done(summary.uploaded, summary.downloaded, summary.deleted, summary.conflictCount)))
+            finishDone(summary)
+        } catch (e: P2pCancelled) {
+            finishFailed("同步已取消")
+        } catch (e: CancellationException) {
+            runCatching { conn.close() }
+            throw e
+        } catch (e: Exception) {
+            runCatching { conn.sendText(P2pProtocol.encode(P2pMessage.Cancel(e.message ?: "错误"))) }
+            finishFailed(e.message ?: "同步失败")
+        } finally {
+            runCatching { conn.close() }
+        }
+    }
+
+    // ---------- 内部 ----------
+
+    private suspend fun ensureSpace(entries: List<SyncMediaEntry>) {
+        val totalBytes = entries.sumOf { it.fileSize }.coerceAtLeast(0L)
+        if (totalBytes > 0 && store.freeBytes() in 1 until totalBytes) {
+            throw P2pCancelled("本机存储空间不足（需约 ${totalBytes / 1024 / 1024}MB）")
+        }
+    }
+
+    /** 拉取：发 FileRequest → 逐文件接收 FileMeta / CHUNK… / FileEnd → 校验 → 落地；serve 方跳过的 uuid 以 FileEnd 空标记回应。 */
+    private suspend fun pullFiles(conn: P2pConnection, entries: List<SyncMediaEntry>, onApplied: (Int) -> Unit) {
+        if (entries.isEmpty()) return
+        conn.sendText(P2pProtocol.encode(P2pMessage.FileRequest(entries.map { it.uuid })))
+        var done = 0
+        for (entry in entries) {
+            _progress.value = P2pProgress.Transferring("拉取", done + 1, entries.size)
+            val metaText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
+            val first = P2pProtocol.decode(metaText)
+            if (first is P2pMessage.FileEnd) continue // 对方文件缺失，跳过
+            val meta = first as? P2pMessage.FileMeta
+                ?: throw P2pProtocolException("期望 FileMeta")
+            if (receiveFileBody(conn, entry, meta.contentHash)) {
+                done++
+                onApplied(1)
+            }
+        }
+    }
+
+    /**
+     * 接收单文件数据体（CHUNK…→FileEnd），校验哈希后落地。
+     * 拉取路径传 metaHash（来自 FileMeta 声明）；推送路径（FilePush）用 entry.contentHash。
+     * 返回是否成功（哈希不符跳过该文件，整体继续）。
+     */
+    private suspend fun receiveFileBody(conn: P2pConnection, entry: SyncMediaEntry, metaHash: String? = null): Boolean {
+        val expectedHash = metaHash ?: entry.contentHash
+        val tmp = File.createTempFile("p2p_", ".tmp")
+        return try {
+            FileOutputStream(tmp).use { out ->
+                while (true) {
+                    val frame = conn.receiveFrame() ?: throw P2pProtocolException("连接中断")
+                    if (frame.type == FrameCodec.TYPE_TEXT) {
+                        val end = P2pProtocol.decode(String(frame.payload, Charsets.UTF_8)) as? P2pMessage.FileEnd
+                            ?: throw P2pProtocolException("期望 FileEnd")
+                        if (end.uuid != entry.uuid && entry.uuid != AVATAR_UUID) {
+                            throw P2pProtocolException("文件流 uuid 不匹配")
+                        }
+                        break
+                    }
+                    out.write(frame.payload)
+                }
+            }
+            val actual = md5Hex(tmp)
+            if (!expectedHash.isNullOrBlank() && actual != expectedHash) {
+                false // 哈希不符：跳过（tmp 由 finally 清理）
+            } else {
+                if (entry.uuid == AVATAR_UUID) {
+                    store.applyAvatar(tmp, AvatarMeta(expectedHash, extensionOf(entry.file), entry.updatedAt, entry.file))
+                } else {
+                    store.applyMedia(entry, tmp)
+                }
+                true
+            }
+        } catch (_: IOException) {
+            false
+        } finally {
+            tmp.delete() // 落地成功时文件已被 rename 走，delete 为无害 no-op
+        }
+    }
+
+    /** 消费并丢弃一个文件体（CHUNK…→FileEnd），用于 FilePush 元数据损坏时保持帧对齐。 */
+    private fun skipFileBody(conn: P2pConnection) {
+        while (true) {
+            val frame = conn.receiveFrame() ?: throw P2pProtocolException("连接中断")
+            if (frame.type == FrameCodec.TYPE_TEXT) break
+        }
+    }
+
+    /** 推送：对每个 entry 发 FilePush(单条 entry JSON) + CHUNK… + FileEnd（接收方被动落地）。 */
+    private suspend fun pushFiles(conn: P2pConnection, entries: List<SyncMediaEntry>, onSent: (Int) -> Unit) {
+        if (entries.isEmpty()) return
+        var sent = 0
+        for (entry in entries) {
+            _progress.value = P2pProgress.Transferring("推送", sent + 1, entries.size)
+            val file = store.mediaFile(entry.uuid) ?: continue // 推送方自行跳过，接收方不感知此文件，无帧错位
+            conn.sendText(P2pProtocol.encode(P2pMessage.FilePush(encodeEntryJson(entry))))
+            FileInputStream(file).use { input ->
+                while (true) {
+                    val n = input.read(chunkBuf)
+                    if (n <= 0) break
+                    conn.sendBinary(if (n == chunkBuf.size) chunkBuf else chunkBuf.copyOf(n))
+                }
+            }
+            conn.sendText(P2pProtocol.encode(P2pMessage.FileEnd(entry.uuid, entry.contentHash)))
+            sent++
+            onSent(1)
+        }
+    }
+
+    /** serve 拉取请求：逐文件 FileMeta + CHUNK… + FileEnd；文件缺失时发 FileEnd 空标记让拉取方跳过。返回服务数。 */
+    private suspend fun serveRequest(conn: P2pConnection, uuids: List<String>): Int {
+        var served = 0
+        val snapshot = store.buildSnapshot()
+        val avatarMeta = store.avatarMeta()
+        for ((index, uuid) in uuids.withIndex()) {
+            _progress.value = P2pProgress.Transferring("对方拉取", index + 1, uuids.size)
+            val entry = if (uuid == AVATAR_UUID) avatarEntry(avatarMeta) else snapshot.media[uuid]
+            val file = store.mediaFile(uuid)
+            if (entry == null || file == null) {
+                conn.sendText(P2pProtocol.encode(P2pMessage.FileEnd(uuid, null)))
+                continue
+            }
+            conn.sendText(P2pProtocol.encode(
+                P2pMessage.FileMeta(uuid, entry.file, entry.mimeType, file.length(), entry.contentHash)
+            ))
+            FileInputStream(file).use { input ->
+                while (true) {
+                    val n = input.read(chunkBuf)
+                    if (n <= 0) break
+                    conn.sendBinary(if (n == chunkBuf.size) chunkBuf else chunkBuf.copyOf(n))
+                }
+            }
+            conn.sendText(P2pProtocol.encode(P2pMessage.FileEnd(uuid, entry.contentHash)))
+            served++
+        }
+        return served
+    }
+
+    private fun extensionOf(fileName: String): String {
+        val ext = fileName.substringAfterLast('.', "")
+        return if (ext.isBlank()) ".jpg" else ".$ext"
+    }
+
+    /** 单条 entry JSON：复用 media index 编解码格式（items 数组取一项 / 包裹回数组），两端对称。 */
+    private fun encodeEntryJson(entry: SyncMediaEntry): String =
+        JSONObject(SyncPackageCodec.encodeMediaIndex(SyncMediaIndex(items = listOf(entry))))
+            .getJSONArray("items").getJSONObject(0).toString()
+
+    private fun decodeEntryJson(entryJson: String): SyncMediaEntry? = runCatching {
+        SyncPackageCodec.decodeMediaIndex("""{"formatVersion":1,"items":[$entryJson]}""").items.firstOrNull()
+    }.getOrNull()
+
+    private fun buildHelloAck(
+        snapshot: LocalSyncSnapshot,
+        dirtyUuids: Set<String>,
+        deleteLog: Map<String, Long>,
+        avatar: AvatarMeta?,
+        deviceName: String,
+        deviceId: String
+    ): P2pMessage.HelloAck = P2pMessage.HelloAck(
+        protocolVersion = P2P_PROTOCOL_VERSION,
+        deviceName = deviceName,
+        deviceId = deviceId,
+        babyJson = snapshot.baby?.let { SyncPackageCodec.encodeBaby(it) },
+        mediaIndexJson = SyncPackageCodec.encodeMediaIndex(SyncMediaIndex(items = snapshot.media.values.toList())),
+        deleteLogJson = DeleteLogCodec.encode(deleteLog),
+        dirtyUuids = dirtyUuids.toList(),
+        avatarMetaJson = P2pProtocol.encodeAvatarMeta(avatar),
+        freeBytes = store.freeBytes()
+    )
+
+    private fun decodePeerSnapshot(ack: P2pMessage.HelloAck): LocalSyncSnapshot {
+        val baby = ack.babyJson?.let { runCatching { SyncPackageCodec.decodeBaby(it) }.getOrNull() }
+        val index = runCatching { SyncPackageCodec.decodeMediaIndex(ack.mediaIndexJson) }.getOrNull()
+        val media = index?.items?.associateBy { it.uuid } ?: emptyMap()
+        return LocalSyncSnapshot(baby, media, emptyMap())
+    }
+
+    private fun avatarEntry(meta: AvatarMeta?): SyncMediaEntry = SyncMediaEntry(
+        uuid = AVATAR_UUID, mediaType = "PHOTO", takenAt = 0L,
+        createdAt = 0L, updatedAt = meta?.updatedAt ?: 0L,
+        mimeType = "image/jpeg", fileSize = 0L,
+        file = meta?.fileName ?: "SYNC_$AVATAR_UUID.jpg",
+        contentHash = meta?.contentHash
+    )
+
+    private fun finishDone(summary: P2pSyncSummary): P2pProgress {
+        val p = P2pProgress.Done(summary)
+        _progress.value = p
+        resultNotifier.publish(SyncResultEvent.Completed("面对面同步完成：上传 ${summary.uploaded}，下载 ${summary.downloaded}，删除 ${summary.deleted}"))
+        return p
+    }
+
+    private fun finishFailed(message: String): P2pProgress {
+        val p = P2pProgress.Failed(message)
+        _progress.value = p
+        resultNotifier.publish(SyncResultEvent.Failed("面对面同步失败：$message"))
+        return p
+    }
+
+    private fun md5Hex(file: File): String {
+        val digest = MessageDigest.getInstance("MD5")
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}
