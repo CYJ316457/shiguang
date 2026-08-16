@@ -228,29 +228,34 @@ private fun ConnectingContent() {
 @Composable
 private fun AwaitingAcceptContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFaceUiState) {
     Spacer(modifier = Modifier.height(24.dp))
-    Text("对方请求同步", style = MaterialTheme.typography.titleMedium)
-    Text("接受后把配对码告诉对方，在其手机上输入", color = OnSurfaceVariant)
-    state.pairCode?.let {
-        Text(
-            text = it.chunked(3).joinToString(" "),
-            style = MaterialTheme.typography.displaySmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
-    Row {
-        Button(
-            onClick = { viewModel.respondAcceptance(true) },
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text("接受同步")
+    if (!state.awaitAccepted) {
+        Text("对方请求同步", style = MaterialTheme.typography.titleMedium)
+        Text("确认后生成配对码", color = OnSurfaceVariant)
+        Row {
+            Button(
+                onClick = { viewModel.respondAcceptance(true) },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("接受同步")
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            OutlinedButton(
+                onClick = { viewModel.respondAcceptance(false) },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("拒绝")
+            }
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        OutlinedButton(
-            onClick = { viewModel.respondAcceptance(false) },
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text("拒绝")
+    } else {
+        Text("把这个配对码告诉对方", style = MaterialTheme.typography.titleMedium)
+        state.pairCode?.let {
+            Text(
+                text = it.chunked(3).joinToString(" "),
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
+        Text("等待对方输入配对码…", color = OnSurfaceVariant)
     }
 }
 
@@ -315,7 +320,12 @@ private fun DoneContent(
 @Composable
 private fun FailedContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFaceUiState) {
     Spacer(modifier = Modifier.height(24.dp))
-    Text("同步失败", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+    val cancelled = state.errorMessage == "已取消"
+    Text(
+        text = if (cancelled) "已取消" else "同步失败",
+        style = MaterialTheme.typography.titleMedium,
+        color = if (cancelled) OnSurfaceVariant else MaterialTheme.colorScheme.error
+    )
     Text(
         text = state.errorMessage ?: "未知错误",
         color = MaterialTheme.colorScheme.error

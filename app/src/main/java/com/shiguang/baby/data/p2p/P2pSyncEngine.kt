@@ -74,8 +74,12 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         try {
             conn.sendText(P2pProtocol.encode(P2pMessage.Hello(P2P_PROTOCOL_VERSION, deviceName, deviceId, pairCode)))
             val ackText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
-            val ack = P2pProtocol.decode(ackText) as? P2pMessage.HelloAck
-                ?: throw P2pProtocolException("期望 HelloAck")
+            // Err（如配对码错误）优先透传其 message，避免发起方看到"期望 HelloAck"类黑话
+            val ack = when (val decoded = P2pProtocol.decode(ackText)) {
+                is P2pMessage.HelloAck -> decoded
+                is P2pMessage.Err -> throw P2pProtocolException(decoded.message)
+                else -> throw P2pProtocolException("期望 HelloAck")
+            }
             if (ack.protocolVersion != P2P_PROTOCOL_VERSION) {
                 conn.sendText(P2pProtocol.encode(P2pMessage.Err(P2pProtocol.ERR_VERSION, "协议版本不一致，请双方升级 App")))
                 throw P2pProtocolException("协议版本不一致")
@@ -198,8 +202,11 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
             val myAvatar = store.avatarMeta()
             conn.sendText(P2pProtocol.encode(buildHelloAck(mySnapshot, myDirty, myDeleteLog, myAvatar, deviceName, deviceId)))
             val ackText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
-            val ack = P2pProtocol.decode(ackText) as? P2pMessage.HelloAck
-                ?: throw P2pProtocolException("期望 HelloAck")
+            val ack = when (val decoded = P2pProtocol.decode(ackText)) {
+                is P2pMessage.HelloAck -> decoded
+                is P2pMessage.Err -> throw P2pProtocolException(decoded.message)
+                else -> throw P2pProtocolException("期望 HelloAck")
+            }
 
             _progress.value = P2pProgress.Merging
             val peerSnapshot = decodePeerSnapshot(ack)

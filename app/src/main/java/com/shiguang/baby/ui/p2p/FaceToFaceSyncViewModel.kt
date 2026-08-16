@@ -47,13 +47,12 @@ data class FaceToFaceUiState(
     val myDeviceName: String = "",
     val manualHost: String = "",
     val manualPort: String = "",
-    val pairCode: String? = null,           // 被连接方显示
-    val pairCodeInput: String = "",         // 发起方输入
-    val incomingDeviceName: String? = null, // 被连接方：请求方设备名（Hello 前不可知，预留）
+    val awaitAccepted: Boolean = false,      // 被连接方：用户已接受，显示配对码等待对方输入
+    val pairCode: String? = null,            // 被连接方：接受后生成显示
+    val pairCodeInput: String = "",          // 发起方输入
     val progress: P2pProgress = P2pProgress.Idle,
     val conflicts: List<SyncConflict> = emptyList(),
     val summary: P2pSyncSummary? = null,
-    val message: String? = null,
     val errorMessage: String? = null
 )
 
@@ -106,12 +105,17 @@ class FaceToFaceSyncViewModel(
                 _uiState.update {
                     it.copy(serverPort = port, localAddress = if (ip.isBlank()) "" else "$ip:$port")
                 }
+            } else {
+                _uiState.update {
+                    it.copy(errorMessage = "本机服务启动失败，仍可连接对方但不可被发现")
+                }
             }
             nsd.discover(deviceId).collect { devices ->
                 _uiState.update { it.copy(devices = devices) }
             }
         }
-        // 服务端 accept 循环：每 accept 到一个连接 → AwaitingAccept + 生成新配对码
+        // 服务端 accept 循环：每 accept 到一个连接 → AwaitingAccept；接受后内联跑完 responder 会话，
+        // 会话期间不再 accept（单连接独占，双机互点时后到方连接失败可重试）
         acceptJob = viewModelScope.launch {
             while (isActive) {
                 val conn = try {
@@ -120,9 +124,8 @@ class FaceToFaceSyncViewModel(
                     break // 服务端已 stop（取消/重试）或 IO 异常
                 }
                 activeConn = conn
-                val code = generatePairCode()
                 _uiState.update {
-                    it.copy(phase = F2FPhase.AwaitingAccept, pairCode = code, errorMessage = null)
+                    it.copy(phase = F2FPhase.AwaitingAccept, awaitAccepted = false, pairCode = null, errorMessage = null)
                 }
                 val deferred = CompletableDeferred<Boolean>()
                 acceptance = deferred
@@ -136,10 +139,17 @@ class FaceToFaceSyncViewModel(
                 if (!accepted) {
                     runCatching { conn.close() }
                     activeConn = null
-                    _uiState.update { it.copy(phase = F2FPhase.Discovering, pairCode = null) }
+                    _uiState.update { it.copy(phase = F2FPhase.Discovering) }
                     continue
                 }
-                runResponder(conn, code)
+                // 接受后才生成配对码（肩窥窗口最小化）
+                val code = generatePairCode()
+                _uiState.update { it.copy(awaitAccepted = true, pairCode = code) }
+                _uiState.update {
+                    it.copy(phase = F2FPhase.Syncing, progress = P2pProgress.Idle, errorMessage = null)
+                }
+                val result = engine.runResponder(conn, code, myDeviceName, deviceId)
+                applyEngineResult(result, conn)
             }
         }
     }
@@ -147,16 +157,6 @@ class FaceToFaceSyncViewModel(
     fun respondAcceptance(accepted: Boolean) {
         acceptance?.complete(accepted)
         acceptance = null
-    }
-
-    private fun runResponder(conn: P2pConnection, code: String) {
-        syncJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(phase = F2FPhase.Syncing, progress = P2pProgress.Idle, errorMessage = null)
-            }
-            val result = engine.runResponder(conn, code, myDeviceName, deviceId)
-            applyEngineResult(result)
-        }
     }
 
     /** 发起方：点击发现的设备。 */
@@ -171,6 +171,7 @@ class FaceToFaceSyncViewModel(
 
     private fun connectTo(host: String, port: Int) {
         if (host.isBlank() || port <= 0) return
+        if (_uiState.value.phase == F2FPhase.Syncing) return // 会话进行中不允许再发起
         viewModelScope.launch {
             _uiState.update { it.copy(phase = F2FPhase.Connecting, errorMessage = null) }
             val conn = try {
@@ -184,6 +185,7 @@ class FaceToFaceSyncViewModel(
                 }
                 return@launch
             }
+            pendingConn?.let { runCatching { it.close() } } // 覆盖前关旧连接，防泄漏
             pendingConn = conn
             _uiState.update { it.copy(phase = F2FPhase.Pairing) }
         }
@@ -199,6 +201,7 @@ class FaceToFaceSyncViewModel(
     /** 发起方：输入配对码后开始同步。 */
     fun startInitiatorSync() {
         val conn = pendingConn ?: return
+        if (_uiState.value.phase != F2FPhase.Pairing) return // 会话守卫：双机互点时先到先得
         val code = _uiState.value.pairCodeInput
         if (code.length != 6) {
             _uiState.update { it.copy(errorMessage = "请输入 6 位配对码") }
@@ -219,7 +222,7 @@ class FaceToFaceSyncViewModel(
                 conflictResolution = null
                 choices
             }
-            applyEngineResult(result)
+            applyEngineResult(result, conn)
         }
     }
 
@@ -266,9 +269,7 @@ class FaceToFaceSyncViewModel(
         startListening()
     }
 
-    fun consumeMessage() = _uiState.update { it.copy(message = null) }
-
-    private fun applyEngineResult(result: P2pProgress) {
+    private fun applyEngineResult(result: P2pProgress, conn: P2pConnection?) {
         _uiState.update { state ->
             when (result) {
                 is P2pProgress.Done -> state.copy(
@@ -286,8 +287,9 @@ class FaceToFaceSyncViewModel(
                 else -> state
             }
         }
-        pendingConn = null
-        activeConn = null
+        // 只清属于本会话的连接，避免误清新会话已占用的引用
+        if (pendingConn === conn) pendingConn = null
+        if (activeConn === conn) activeConn = null
     }
 
     private fun generatePairCode(): String {
