@@ -13,7 +13,6 @@ import com.shiguang.baby.domain.model.BabyInfo
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
 import com.shiguang.baby.domain.sync.DeleteLogPlanner
-import com.shiguang.baby.domain.sync.LocalSyncSnapshot
 import com.shiguang.baby.domain.sync.MergePlan
 import com.shiguang.baby.domain.sync.NeedLoginException
 import com.shiguang.baby.domain.sync.REMOTE_FILES
@@ -49,6 +48,8 @@ class SyncCoordinator(
     private val deleteLogStore: DeleteLogStore? = null
 ) {
     private val prefs = context.getSharedPreferences("shiguang_sync", Context.MODE_PRIVATE)
+
+    private val snapshotBuilder = LocalSnapshotBuilder(context, mediaRepository, babyRepository)
 
     private val _progress = MutableStateFlow<SyncProgress>(SyncProgress.Idle)
     val progress: StateFlow<SyncProgress> = _progress.asStateFlow()
@@ -90,7 +91,7 @@ class SyncCoordinator(
             mediaRepository.ensureContentHashes()
             pan.ensureAppFolders()
 
-            val local = buildLocalSnapshot()
+            val local = snapshotBuilder.build()
             val remote = loadRemoteSnapshot()
             val plan = SyncMerger.merge(local, remote)
             _conflicts.value = plan.conflicts
@@ -225,46 +226,6 @@ class SyncCoordinator(
         _conflicts.value = _conflicts.value.filterNot { it.uuid == conflict.uuid && it.kind == conflict.kind }
     }
 
-    private suspend fun buildLocalSnapshot(): LocalSyncSnapshot {
-        val baby = babyRepository.getBabyInfoOnce()
-        val mediaItems = mediaRepository.getAllMediaItemsOnce()
-        val mediaMap = linkedMapOf<String, SyncMediaEntry>()
-        val uriMap = linkedMapOf<String, String>()
-        for (item in mediaItems) {
-            if (item.uuid.isBlank()) continue
-            val readableUri = MediaFileHelper.readableUri(context, item.uri)
-            val displayName = MediaFileHelper.getDisplayName(context, readableUri)
-            val ext = MediaFileHelper.getExtension(item.mimeType, displayName)
-            val fileName = item.uuid + ext
-            mediaMap[item.uuid] = SyncMediaEntry(
-                uuid = item.uuid,
-                mediaType = item.mediaType.name,
-                takenAt = item.takenAt,
-                createdAt = item.createdAt,
-                updatedAt = item.updatedAt,
-                mimeType = item.mimeType,
-                fileSize = item.fileSize,
-                durationMs = item.durationMs,
-                note = item.note,
-                timeSource = item.timeSource.name,
-                file = fileName,
-                contentHash = item.contentHash
-            )
-            uriMap[item.uuid] = item.uri
-        }
-        val syncBaby = baby?.let {
-            SyncBaby(
-                uuid = it.uuid.ifBlank { java.util.UUID.randomUUID().toString() },
-                name = it.name,
-                birthDate = it.birthDate,
-                avatarFile = null,
-                createdAt = it.createdAt,
-                updatedAt = it.updatedAt
-            )
-        }
-        return LocalSyncSnapshot(syncBaby, mediaMap, uriMap)
-    }
-
     private suspend fun loadRemoteSnapshot(): RemoteSyncSnapshot {
         val manifestText = pan.downloadText("$REMOTE_LATEST/manifest.json")
         val babyText = pan.downloadText("$REMOTE_LATEST/baby.json")
@@ -352,7 +313,7 @@ class SyncCoordinator(
 
     private suspend fun publishRemotePackage(plan: MergePlan) {
         // rebuild local after downloads
-        val local = buildLocalSnapshot()
+        val local = snapshotBuilder.build()
         // merge map: start remote-equivalent from local truth + keep conflict locals as-is
         val merged = linkedMapOf<String, SyncMediaEntry>()
         merged.putAll(local.media)
