@@ -20,6 +20,7 @@ import com.shiguang.baby.domain.model.TimelineDensity.Companion.toScale
 import com.shiguang.baby.domain.model.TimelineItem
 import com.shiguang.baby.domain.sync.HomeSyncDialog
 import com.shiguang.baby.domain.sync.HomeSyncIndicator
+import com.shiguang.baby.domain.sync.SyncResultEvent
 import com.shiguang.baby.domain.sync.toHomeSyncDialog
 import com.shiguang.baby.domain.sync.toHomeSyncIndicator
 import com.shiguang.baby.ui.upload.CapturedMedia
@@ -27,10 +28,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -97,7 +100,8 @@ class HomeViewModel(
     private val babyRepository: BabyRepository,
     private val mediaRepository: MediaRepository,
     private val appContext: Context,
-    private val syncCoordinator: SyncCoordinator
+    private val syncCoordinator: SyncCoordinator,
+    private val p2pResultEvents: Flow<SyncResultEvent> = emptyFlow()
 ) : ViewModel() {
 
     private val prefs by lazy {
@@ -186,15 +190,26 @@ class HomeViewModel(
 
         viewModelScope.launch {
             syncCoordinator.resultEvents.collect { event ->
-                val dialog = event.toHomeSyncDialog()
-                _uiState.update { state ->
-                    if (state.syncDialog == null) {
-                        state.copy(syncDialog = dialog)
-                    } else {
-                        syncDialogQueue.addLast(dialog)
-                        state
-                    }
-                }
+                handleResultEvent(event)
+            }
+        }
+
+        // 面对面同步结果同样进首页弹窗队列（与百度通道共用同一展示逻辑）
+        viewModelScope.launch {
+            p2pResultEvents.collect { event ->
+                handleResultEvent(event)
+            }
+        }
+    }
+
+    private fun handleResultEvent(event: SyncResultEvent) {
+        val dialog = event.toHomeSyncDialog()
+        _uiState.update { state ->
+            if (state.syncDialog == null) {
+                state.copy(syncDialog = dialog)
+            } else {
+                syncDialogQueue.addLast(dialog)
+                state
             }
         }
     }
@@ -612,7 +627,8 @@ class HomeViewModel(
                 app.babyRepository,
                 app.mediaRepository,
                 app.applicationContext,
-                app.syncCoordinator
+                app.syncCoordinator,
+                app.p2pSyncEngine.resultEvents
             ) as T
         }
     }
