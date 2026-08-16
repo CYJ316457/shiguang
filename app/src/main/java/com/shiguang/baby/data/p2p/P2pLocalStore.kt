@@ -26,9 +26,13 @@ interface P2pLocalStore {
     suspend fun buildSnapshot(): LocalSyncSnapshot
     suspend fun dirtyUuids(): Set<String>
     suspend fun deleteLog(): Map<String, Long>
+    /** 返回该 uuid 对应的本地媒体文件（uuid 为头像标识时返回头像文件）；仅当文件可读（存在）时返回非 null。 */
     suspend fun mediaFile(uuid: String): File?
-    /** 将校验通过的临时文件落为正式媒体并入库；若该 uuid 在删除日志中则同时清除（恢复语义）。 */
+    /** 将校验通过的临时文件落为正式媒体并入库；若该 uuid 在删除日志中则同时清除（恢复语义）。
+     *  落地为同目录临时文件 + 原子重命名替换，失败抛异常。 */
     suspend fun applyMedia(entry: SyncMediaEntry, downloadedFile: File)
+    /** 仅应用元数据（备注等 LWW 胜出），不移动文件。条目不存在时忽略。 */
+    suspend fun applyMeta(entry: SyncMediaEntry)
     suspend fun deleteLocal(uuids: Collection<String>)
     suspend fun avatarMeta(): AvatarMeta?
     suspend fun avatarFile(): File?
@@ -57,14 +61,15 @@ class AndroidP2pLocalStore(
         if (uuid == AVATAR_UUID) return avatarFile()
         val item = mediaRepository.getByUuid(uuid) ?: return null
         return try {
-            MediaFileHelper.resolveFile(context, Uri.parse(item.uri))
+            MediaFileHelper.resolveFile(context, Uri.parse(item.uri))?.takeIf { it.exists() }
         } catch (_: Exception) {
             null
         }
     }
 
     override suspend fun applyMedia(entry: SyncMediaEntry, downloadedFile: File) {
-        val extension = if (entry.file.startsWith(".")) entry.file else "." + entry.file.substringAfterLast('.', "jpg")
+        val extFromName = entry.file.substringAfterLast('.', "")
+        val extension = if (extFromName.isNotBlank()) ".$extFromName" else MediaFileHelper.getExtension(entry.mimeType)
         val mediaType = entry.mediaTypeEnum()
         val subDir = when (mediaType) {
             MediaType.VIDEO -> "Movies"
@@ -73,10 +78,20 @@ class AndroidP2pLocalStore(
         }
         val dir = File(context.filesDir, subDir)
         if (!dir.exists()) dir.mkdirs()
+        // 原子落地：先就位同目录临时文件，再 renameTo 原子替换（参照 DeleteLogStore.mutate 模式）
         val dest = File(dir, "SYNC_${entry.uuid}$extension")
-        if (dest.exists()) dest.delete()
-        if (!downloadedFile.renameTo(dest) && !downloadedFile.copyTo(dest, overwrite = true).exists()) {
+        val tmp = File(dir, "SYNC_${entry.uuid}.tmp")
+        if (tmp.exists()) tmp.delete()
+        if (!downloadedFile.renameTo(tmp) && !downloadedFile.copyTo(tmp, overwrite = true).exists()) {
             throw IOException("落地失败: ${entry.uuid}")
+        }
+        if (!tmp.renameTo(dest)) {
+            // 目标已存在时部分平台 rename 失败：删除旧目标后重试一次
+            dest.delete()
+            if (!tmp.renameTo(dest)) {
+                tmp.delete()
+                throw IOException("落地失败: ${entry.uuid}")
+            }
         }
         val uri = MediaFileHelper.toFileProviderUri(context, dest).toString()
         val existing = mediaRepository.getByUuid(entry.uuid)
@@ -104,6 +119,23 @@ class AndroidP2pLocalStore(
         }
         mediaRepository.upsertFromSync(item)
         deleteLogStore.clear(listOf(entry.uuid))
+    }
+
+    override suspend fun applyMeta(entry: SyncMediaEntry) {
+        val existing = mediaRepository.getByUuid(entry.uuid) ?: return
+        mediaRepository.upsertFromSync(
+            existing.copy(
+                takenAt = entry.takenAt,
+                updatedAt = entry.updatedAt,
+                note = entry.note,
+                timeSource = entry.timeSourceEnum(),
+                contentHash = entry.contentHash ?: existing.contentHash,
+                durationMs = entry.durationMs ?: existing.durationMs,
+                mimeType = entry.mimeType.ifBlank { existing.mimeType },
+                fileSize = if (entry.fileSize > 0) entry.fileSize else existing.fileSize,
+                syncDirty = false
+            )
+        )
     }
 
     override suspend fun deleteLocal(uuids: Collection<String>) {
@@ -139,7 +171,9 @@ class AndroidP2pLocalStore(
     override suspend fun applyAvatar(fromFile: File, meta: AvatarMeta) {
         val dir = File(context.filesDir, "Pictures")
         if (!dir.exists()) dir.mkdirs()
-        val dest = File(dir, meta.fileName)
+        // 不信任线上 fileName：文件名本地派生，扩展名过滤非法字符
+        val safeExt = meta.extension.filter { it.isLetterOrDigit() }.ifBlank { "jpg" }
+        val dest = File(dir, "SYNC_$AVATAR_UUID.$safeExt")
         if (dest.exists()) dest.delete()
         if (!fromFile.renameTo(dest) && !fromFile.copyTo(dest, overwrite = true).exists()) {
             throw IOException("头像落地失败")
