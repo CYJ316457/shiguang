@@ -12,6 +12,7 @@ import com.shiguang.baby.data.repository.MediaRepository
 import com.shiguang.baby.domain.model.BabyInfo
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
+import com.shiguang.baby.domain.sync.DeleteLogPlanner
 import com.shiguang.baby.domain.sync.LocalSyncSnapshot
 import com.shiguang.baby.domain.sync.MergePlan
 import com.shiguang.baby.domain.sync.NeedLoginException
@@ -44,7 +45,8 @@ class SyncCoordinator(
     private val auth: BaiduAuthRepository,
     private val pan: BaiduPanClient,
     private val babyRepository: BabyRepository,
-    private val mediaRepository: MediaRepository
+    private val mediaRepository: MediaRepository,
+    private val deleteLogStore: DeleteLogStore? = null
 ) {
     private val prefs = context.getSharedPreferences("shiguang_sync", Context.MODE_PRIVATE)
 
@@ -93,6 +95,17 @@ class SyncCoordinator(
             val plan = SyncMerger.merge(local, remote)
             _conflicts.value = plan.conflicts
 
+            // 远端删除：删除日志中远端仍存在的条目 → 删远端文件；已两边都没有 → 清日志
+            var remoteDeleted = 0
+            deleteLogStore?.let { logStore ->
+                val deletePlan = DeleteLogPlanner.plan(logStore.all(), remote.media, local.media)
+                for (entry in deletePlan.toDeleteRemote) {
+                    if (pan.deleteFiles(listOf("$REMOTE_FILES/${entry.file}"))) remoteDeleted++
+                }
+                logStore.clear(deletePlan.toClearLog)
+                logStore.purgeOlderThan(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
+            }
+
             var uploaded = 0
             var downloaded = 0
 
@@ -140,6 +153,7 @@ class SyncCoordinator(
             prefs.edit().putLong("last_sync_at", System.currentTimeMillis()).apply()
             val msg = buildString {
                 append("同步完成：上传 ${uploaded}，下载 ${downloaded}")
+                if (remoteDeleted > 0) append("，删除远端 ${remoteDeleted}")
                 if (plan.conflicts.isNotEmpty()) append("，冲突 ${plan.conflicts.size} 条待处理")
             }
             val done = SyncProgress.Completed(uploaded, downloaded, plan.conflicts.size, msg)

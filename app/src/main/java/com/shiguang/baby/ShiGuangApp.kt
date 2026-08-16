@@ -56,7 +56,8 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
             auth = baiduAuthRepository,
             pan = baiduPanClient,
             babyRepository = babyRepository,
-            mediaRepository = mediaRepository
+            mediaRepository = mediaRepository,
+            deleteLogStore = deleteLogStore
         )
     }
 
