@@ -161,12 +161,12 @@ class MediaRepository(
         if (ids.isEmpty()) return
         val files = ids.mapNotNull { id -> mediaItemDao.getById(id)?.toDomain() }
         mediaItemDao.deleteByIds(ids)
+        if (files.isNotEmpty()) {
+            deleteLog?.record(files.map { it.uuid })
+        }
         files.forEach { old ->
             MediaFileHelper.deleteInternalUri(appContext, old.uri)
             MediaFileHelper.deleteInternalUri(appContext, old.thumbnailUri)
-        }
-        if (files.isNotEmpty()) {
-            deleteLog?.record(files.map { it.uuid })
         }
         onDataChanged()
     }

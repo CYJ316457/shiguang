@@ -39,11 +39,13 @@ class DeleteLogStore(private val storeFile: File) {
             val map = all().toMutableMap()
             block(map)
             storeFile.parentFile?.mkdirs()
-            val tmp = File(storeFile.parentFile, storeFile.name + ".tmp")
-            tmp.writeText(DeleteLogCodec.encode(map))
-            if (!tmp.renameTo(storeFile)) {
-                tmp.delete()
-                storeFile.writeText(DeleteLogCodec.encode(map))
+            runCatching {
+                val tmp = File(storeFile.parentFile, storeFile.name + ".tmp")
+                tmp.writeText(DeleteLogCodec.encode(map))
+                if (!tmp.renameTo(storeFile)) {
+                    tmp.delete()
+                    storeFile.writeText(DeleteLogCodec.encode(map))
+                }
             }
         }
     }
