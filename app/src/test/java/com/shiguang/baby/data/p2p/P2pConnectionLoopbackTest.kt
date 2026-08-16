@@ -3,6 +3,7 @@ package com.shiguang.baby.data.p2p
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.supervisorScope
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import kotlin.test.Test
@@ -96,5 +97,23 @@ class P2pConnectionLoopbackTest {
         // assertFailsWith 会返回 lambda 结果（P2pConnection），显式收尾为 Unit 才能被 JUnit 识别为测试方法
         assertFailsWith<java.io.IOException> { server.accept() }
         Unit
+    }
+
+    @Test
+    fun `阻塞中的accept被stop打断抛IO异常`() = runBlocking {
+        val server = P2pServer()
+        server.start()
+        try {
+            // supervisorScope：async 子协程失败不连坐取消父作用域，异常经 await() 就地断言
+            supervisorScope {
+                val job = async(Dispatchers.IO) { server.accept() }
+                kotlinx.coroutines.delay(200) // 确保 accept 已阻塞
+                server.stop()
+                assertFailsWith<java.io.IOException> { job.await() }
+                Unit
+            }
+        } finally {
+            server.stop()
+        }
     }
 }

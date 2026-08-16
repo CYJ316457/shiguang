@@ -10,7 +10,12 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 
-/** 单条 TCP 连接上的帧收发。发送线程安全（写锁），接收由会话脚本单线程驱动。 */
+/**
+ * 单条 TCP 连接上的帧收发。发送线程安全（写锁），接收由会话脚本单线程驱动。
+ *
+ * 注意：阻塞读无法被协程取消打断——取消/超时必须调用 [close] 关闭流来解除阻塞；
+ * send/receive 为阻塞函数，须在 Dispatchers.IO 上驱动。
+ */
 class P2pConnection(
     private val input: InputStream,
     private val output: OutputStream,
@@ -56,8 +61,9 @@ class P2pConnection(
 class P2pServer {
     private var serverSocket: ServerSocket? = null
 
-    /** 返回实际监听端口；全部候选端口被占用时抛 IOException。 */
+    /** 返回实际监听端口；全部候选端口被占用时抛 IOException；未 stop 重复 start 抛 IllegalStateException。 */
     fun start(preferredPort: Int = DEFAULT_PORT): Int {
+        check(serverSocket == null) { "P2pServer 已启动，请先 stop()" }
         var port = preferredPort
         var lastError: IOException? = null
         for (i in 0 until 20) {
