@@ -441,21 +441,29 @@ git commit -m "功能：新增百度远端删除决策纯函数"
 - [ ] **Step 1: 在 BaiduPanClient 中新增方法**（放在 `listDir` 之后）
 
 ```kotlin
-/** 删除远端文件。filelist 为 URL 编码的 JSON 数组字符串。 */
+/** 删除远端文件（网盘绝对路径）。远端已不存在的条目视为成功（幂等）。 */
 suspend fun deleteFiles(remotePaths: List<String>): Boolean = withContext(Dispatchers.IO) {
     if (remotePaths.isEmpty()) return@withContext true
     val token = auth.getValidAccessToken()
-    val url = "https://pan.baidu.com/rest/2.0/xpan/file?method=delete&access_token=$token"
-    val body = ("filelist=" + enc(org.json.JSONArray(remotePaths).toString()))
+    val url = "https://pan.baidu.com/rest/2.0/xpan/file?method=filemanager&opera=delete&access_token=$token"
+    val body = ("filelist=" + enc(org.json.JSONArray(remotePaths).toString()) + "&async=0")
         .toRequestBody("application/x-www-form-urlencoded".toMediaType())
     val req = Request.Builder().url(url).post(body).build()
     http.newCall(req).execute().use { resp ->
         val text = resp.body?.string().orEmpty()
         if (!resp.isSuccessful) return@withContext false
-        runCatching { org.json.JSONObject(text).optInt("errno", -1) == 0 }.getOrDefault(false)
+        runCatching {
+            val errno = org.json.JSONObject(text).optInt("errno", -1)
+            if (errno != 0 && errno != 12 && errno != -9) {
+                android.util.Log.w("BaiduPanClient", "delete errno=$errno paths=$remotePaths")
+            }
+            errno == 0 || errno == 12 || errno == -9
+        }.getOrDefault(false)
     }
 }
 ```
+
+（端点勘误：删除走 `method=filemanager&opera=delete`，非 `method=delete`；errno 12/-9 为"文件不存在"，幂等视为成功——T4 质量审查查证 OpenList 等生产实现后修正。）
 
 - [ ] **Step 2: 编译验证**
 
