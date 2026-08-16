@@ -26,4 +26,9 @@ internal object MediaPlaybackPolicy {
         if (abs(totalY) <= 90f || abs(totalY) <= abs(totalX) * 1.15f) return 0
         return if (totalY < 0f) 1 else -1
     }
+
+    /** 位移在触摸 slop 内且未多指，视为轻触 */
+    fun isTap(totalX: Float, totalY: Float, slop: Float, multiTouch: Boolean = false): Boolean {
+        return !multiTouch && slop > 0f && abs(totalX) <= slop && abs(totalY) <= slop
+    }
 }

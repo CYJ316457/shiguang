@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.ImageButton
 import androidx.activity.compose.BackHandler
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -47,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,6 +59,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastForEach
@@ -273,9 +278,20 @@ fun MediaPreviewScreen(
                                 }
                             }
                         }
-                    }
 
+                    }
                 }
+            }
+
+            // 底部备注字幕：纯展示不拦截手势，视频横屏沉浸模式下隐藏
+            val note = currentItem?.note?.trim().orEmpty()
+            if (note.isNotEmpty() && !isFullscreen) {
+                NoteCaption(
+                    note = note,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                )
             }
         }
     }
@@ -303,6 +319,30 @@ private fun PreviewPlaceholder(item: MediaItem) {
                 modifier = Modifier.fillMaxSize()
             )
         }
+    }
+}
+
+@Composable
+private fun NoteCaption(
+    note: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                )
+            )
+            .padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 12.dp)
+    ) {
+        Text(
+            text = note,
+            color = Color.White,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -585,14 +625,12 @@ private fun createPlayerView(
         .inflate(R.layout.player_view, null) as PlayerView).apply {
         this.player = player
         useController = true
-        // 商用控制条：3 秒无操作渐隐
-        controllerShowTimeoutMs = 3000
-        controllerHideOnTouch = true
+        // 控制条显隐/超时统一由 bindPlayerControls 按方向设置；
+        // 这里不能先 showController()，已可见时后续 show 不会重置隐藏定时器
         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
         setShutterBackgroundColor(android.graphics.Color.BLACK)
         setKeepContentOnPlayerReset(false)
         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        showController()
         bindPlayerControls(
             playerView = this,
             player = player,
@@ -615,7 +653,8 @@ private data class PlayerControlCallbacks(
     val onFullscreenChange: (Boolean) -> Unit,
     val pageSwipeEnabled: Boolean,
     val onPagePrev: () -> Unit,
-    val onPageNext: () -> Unit
+    val onPageNext: () -> Unit,
+    val tapTogglesPlayback: Boolean
 )
 
 @SuppressLint("ClickableViewAccessibility")
@@ -640,30 +679,36 @@ private fun bindPlayerControls(
     val muteBtn = playerView.findViewById<ImageButton?>(R.id.btn_mute)
     val fullscreenBtn = playerView.findViewById<ImageButton?>(R.id.btn_fullscreen)
 
+    // 竖屏走抖音式：无播放/静音按钮、轻触播放/暂停、控制条常驻；横屏保留完整按钮和渐隐
+    val immersiveTouchControls = !isFullscreen
+    playPauseBtn?.visibility =
+        if (immersiveTouchControls) android.view.View.GONE else android.view.View.VISIBLE
     // 音频预览隐藏静音/全屏
     muteBtn?.visibility =
-        if (showVideoExtras) android.view.View.VISIBLE else android.view.View.GONE
+        if (showVideoExtras && !immersiveTouchControls) android.view.View.VISIBLE
+        else android.view.View.GONE
     fullscreenBtn?.visibility =
         if (showVideoExtras) android.view.View.VISIBLE else android.view.View.GONE
+    // 竖屏时间文字与底部备注字幕同位冲突，抖音式也不展示，一并隐藏
+    val timeViews = listOfNotNull(
+        playerView.findViewById<android.view.View?>(androidx.media3.ui.R.id.exo_position),
+        playerView.findViewById<android.view.View?>(R.id.time_separator),
+        playerView.findViewById<android.view.View?>(androidx.media3.ui.R.id.exo_duration)
+    )
+    timeViews.forEach {
+        it.visibility =
+            if (immersiveTouchControls) android.view.View.GONE else android.view.View.VISIBLE
+    }
+
+    // Media3 中 0 不是"常驻"而是立即隐藏，用超大值让控制条竖屏常驻
+    playerView.controllerShowTimeoutMs =
+        if (immersiveTouchControls) Int.MAX_VALUE else 3000
+    playerView.controllerHideOnTouch = !immersiveTouchControls
+    playerView.showController()
 
     playPauseBtn?.setOnClickListener {
-        when {
-            player.playerError != null -> {
-                player.prepare()
-                player.play()
-            }
-            MediaPlaybackPolicy.shouldRestart(player.playbackState) -> {
-                player.seekToDefaultPosition()
-                player.play()
-            }
-            MediaPlaybackPolicy.shouldPauseOnToggle(
-                playbackState = player.playbackState,
-                playWhenReady = player.playWhenReady
-            ) -> player.pause()
-            else -> player.play()
-        }
+        togglePlayback(player, playerView)
         playerView.showController()
-        updatePlayPauseIcons(playerView, player)
     }
 
     muteBtn?.setOnClickListener {
@@ -679,7 +724,8 @@ private fun bindPlayerControls(
             onFullscreenChange = onFullscreenChange,
             pageSwipeEnabled = pageSwipeEnabled,
             onPagePrev = onPagePrev,
-            onPageNext = onPageNext
+            onPageNext = onPageNext,
+            tapTogglesPlayback = immersiveTouchControls
         )
     )
     fullscreenBtn?.setOnClickListener {
@@ -696,23 +742,50 @@ private fun bindPlayerControls(
     if (playerView.getTag(TAG_TOUCH_LISTENER_BOUND) != true) {
         var downX = 0f
         var downY = 0f
+        var multiTouch = false
+        val tapSlop = ViewConfiguration.get(playerView.context).scaledTouchSlop.toFloat()
         playerView.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.x
                     downY = event.y
+                    multiTouch = false
+                    false
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // 多指是缩放等其他手势，不算轻触
+                    multiTouch = true
                     false
                 }
                 MotionEvent.ACTION_UP -> {
                     val callbacks =
                         playerView.getTag(TAG_CONTROL_CALLBACKS) as? PlayerControlCallbacks
+                    val totalX = event.x - downX
+                    val totalY = event.y - downY
                     val delta = MediaPlaybackPolicy.verticalPageDelta(
-                        totalX = event.x - downX,
-                        totalY = event.y - downY
+                        totalX = totalX,
+                        totalY = totalY
                     )
                     if (callbacks?.pageSwipeEnabled == true && delta != 0) {
                         if (delta < 0) callbacks.onPagePrev() else callbacks.onPageNext()
                         true
+                    } else if (
+                        callbacks?.tapTogglesPlayback == true &&
+                        MediaPlaybackPolicy.isTap(
+                            totalX = totalX,
+                            totalY = totalY,
+                            slop = tapSlop,
+                            multiTouch = multiTouch
+                        )
+                    ) {
+                        // 抖音式轻触：切换播放/暂停；消费事件避免 Media3 切换控制条
+                        val boundPlayer = playerView.getTag(TAG_BOUND_PLAYER) as? ExoPlayer
+                        if (boundPlayer != null) {
+                            togglePlayback(boundPlayer, playerView)
+                            true
+                        } else {
+                            false
+                        }
                     } else {
                         false
                     }
@@ -791,6 +864,25 @@ private fun applyFullscreenChrome(
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         insetsController?.show(WindowInsetsCompat.Type.systemBars())
     }
+}
+
+private fun togglePlayback(player: ExoPlayer, playerView: PlayerView) {
+    when {
+        player.playerError != null -> {
+            player.prepare()
+            player.play()
+        }
+        MediaPlaybackPolicy.shouldRestart(player.playbackState) -> {
+            player.seekToDefaultPosition()
+            player.play()
+        }
+        MediaPlaybackPolicy.shouldPauseOnToggle(
+            playbackState = player.playbackState,
+            playWhenReady = player.playWhenReady
+        ) -> player.pause()
+        else -> player.play()
+    }
+    updatePlayPauseIcons(playerView, player)
 }
 
 private fun updatePlayPauseIcons(playerView: PlayerView, player: Player) {
