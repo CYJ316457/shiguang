@@ -11,6 +11,7 @@ import com.shiguang.baby.data.database.AppDatabase
 import com.shiguang.baby.data.repository.BabyRepository
 import com.shiguang.baby.data.repository.MediaRepository
 import com.shiguang.baby.data.sync.SyncCoordinator
+import com.shiguang.baby.widget.WidgetRefreshScheduler
 
 class ShiGuangApp : Application(), ImageLoaderFactory {
 
@@ -41,8 +42,9 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
         instance = this
 
         val database = AppDatabase.getInstance(this)
-        babyRepository = BabyRepository(database.babyInfoDao())
-        mediaRepository = MediaRepository(database.mediaItemDao(), this)
+        val requestWidgetRefresh = { WidgetRefreshScheduler.request(this) }
+        babyRepository = BabyRepository(database.babyInfoDao(), requestWidgetRefresh)
+        mediaRepository = MediaRepository(database.mediaItemDao(), this, requestWidgetRefresh)
 
         val tokenStore = BaiduTokenStore(this)
         baiduAuthRepository = BaiduAuthRepository(this, tokenStore)

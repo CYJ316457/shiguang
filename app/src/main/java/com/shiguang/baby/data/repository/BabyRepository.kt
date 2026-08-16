@@ -7,7 +7,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
-class BabyRepository(private val babyInfoDao: BabyInfoDao) {
+class BabyRepository(
+    private val babyInfoDao: BabyInfoDao,
+    private val onDataChanged: () -> Unit = {}
+) {
 
     fun getBabyInfo(): Flow<BabyInfo?> {
         return babyInfoDao.getBabyInfo().map { entity -> entity?.toDomain() }
@@ -33,6 +36,7 @@ class BabyRepository(private val babyInfoDao: BabyInfoDao) {
             updatedAt = now
         )
         babyInfoDao.insertOrUpdate(BabyInfoEntity.fromDomain(toSave))
+        onDataChanged()
     }
 
     suspend fun upsertFromSync(babyInfo: BabyInfo) {
@@ -46,5 +50,6 @@ class BabyRepository(private val babyInfoDao: BabyInfoDao) {
             updatedAt = babyInfo.updatedAt
         )
         babyInfoDao.insertOrUpdate(BabyInfoEntity.fromDomain(toSave))
+        onDataChanged()
     }
 }

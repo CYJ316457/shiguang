@@ -42,6 +42,42 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".widget.GrowthWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_growth_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_growth_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.GrowthWidgetCompactProvider"
+            android:exported="true"
+            android:label="@string/widget_growth_compact_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_growth_compact_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.GrowthWidgetSquareProvider"
+            android:exported="true"
+            android:label="@string/widget_growth_square_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_growth_square_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

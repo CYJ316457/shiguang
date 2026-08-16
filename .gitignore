@@ -18,6 +18,7 @@ release/
 
 # Gradle files
 .gradle/
+.gradle-runtime/
 build/
 
 # Local configuration file (contains SDK path and secrets)

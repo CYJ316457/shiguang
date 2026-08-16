@@ -16,7 +16,8 @@ import java.util.UUID
 
 class MediaRepository(
     private val mediaItemDao: MediaItemDao,
-    private val appContext: Context
+    private val appContext: Context,
+    private val onDataChanged: () -> Unit = {}
 ) {
 
     fun getAllMediaItems(): Flow<List<MediaItem>> {
@@ -32,6 +33,10 @@ class MediaRepository(
 
     suspend fun getAllMediaItemsOnce(): List<MediaItem> {
         return mediaItemDao.getAllMediaItemsOnce().map { it.toDomain() }
+    }
+
+    suspend fun getLatestMediaItemOnce(): MediaItem? {
+        return mediaItemDao.getLatestMediaItemOnce()?.toDomain()
     }
 
     suspend fun getById(id: Long): MediaItem? {
@@ -55,12 +60,14 @@ class MediaRepository(
             syncDirty = true,
             contentHash = mediaItem.contentHash ?: computeContentHash(mediaItem.uri)
         )
-        return mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity))
+        return mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity)).also {
+            onDataChanged()
+        }
     }
 
     suspend fun insertAll(mediaItems: List<MediaItem>): List<Long> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        mediaItemDao.insertAll(
+        val inserted = mediaItemDao.insertAll(
             mediaItems.map { item ->
                 val withIdentity = item.copy(
                     uuid = item.uuid.ifBlank { UUID.randomUUID().toString() },
@@ -72,6 +79,10 @@ class MediaRepository(
                 MediaItemEntity.fromDomain(withIdentity)
             }
         )
+        if (mediaItems.isNotEmpty()) {
+            onDataChanged()
+        }
+        inserted
     }
 
     suspend fun update(mediaItem: MediaItem) {
@@ -95,6 +106,7 @@ class MediaRepository(
         if (old != null && old.thumbnailUri != null && old.thumbnailUri != mediaItem.thumbnailUri) {
             MediaFileHelper.deleteInternalUri(appContext, old.thumbnailUri)
         }
+        onDataChanged()
     }
 
     suspend fun upsertFromSync(mediaItem: MediaItem) {
@@ -115,6 +127,7 @@ class MediaRepository(
                 )
             )
         }
+        onDataChanged()
     }
 
     suspend fun updateSyncMeta(
@@ -138,6 +151,7 @@ class MediaRepository(
             MediaFileHelper.deleteInternalUri(appContext, old.uri)
             MediaFileHelper.deleteInternalUri(appContext, old.thumbnailUri)
         }
+        onDataChanged()
     }
 
     suspend fun deleteByIds(ids: List<Long>) {
@@ -148,6 +162,7 @@ class MediaRepository(
             MediaFileHelper.deleteInternalUri(appContext, old.uri)
             MediaFileHelper.deleteInternalUri(appContext, old.thumbnailUri)
         }
+        onDataChanged()
     }
 
     fun computeContentHash(uriString: String): String? {
