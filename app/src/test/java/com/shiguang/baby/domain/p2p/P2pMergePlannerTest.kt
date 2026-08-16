@@ -126,4 +126,42 @@ class P2pMergePlannerTest {
             myDeleteLog = mapOf("y" to 100L), peerDeleteLog = emptyMap(), myAvatar = null, peerAvatar = null)
         assertEquals(listOf("x", "y"), plan.toPull.map { it.uuid }.sorted())
     }
+
+    @Test
+    fun `双视角计划互补`() {
+        val meMedia = mapOf("a1" to entry("a1"), "x" to entry("x", hash = "hA"))
+        val peerMedia = mapOf("b1" to entry("b1"), "x" to entry("x", hash = "hB"))
+        val me = snapshot(meMedia)
+        val peer = snapshot(peerMedia)
+        val planA = P2pMergePlanner.plan(me, peer, myDirtyUuids = setOf("x"), peerDirtyUuids = emptySet(),
+            myDeleteLog = mapOf("d1" to 100L), peerDeleteLog = emptyMap(), myAvatar = null, peerAvatar = null)
+        val planB = P2pMergePlanner.plan(peer, me, myDirtyUuids = emptySet(), peerDirtyUuids = setOf("x"),
+            myDeleteLog = emptyMap(), peerDeleteLog = mapOf("d1" to 100L), myAvatar = null, peerAvatar = null)
+        assertEquals(planA.toPull.map { it.uuid }.sorted(), planB.toPush.map { it.uuid }.sorted())
+        assertEquals(planA.toPush.map { it.uuid }.sorted(), planB.toPull.map { it.uuid }.sorted())
+        assertEquals(planA.conflicts.map { it.uuid }.sorted(), planB.conflicts.map { it.uuid }.sorted())
+    }
+
+    @Test
+    fun `双视角删除场景互补`() {
+        // A 删了 dead；B 干净持有 dead → A 不拉、B 删本地
+        val me = snapshot()
+        val peer = snapshot(mapOf("dead" to entry("dead")))
+        val planA = P2pMergePlanner.plan(me, peer, emptySet(), emptySet(),
+            myDeleteLog = mapOf("dead" to 100L), peerDeleteLog = emptyMap(), myAvatar = null, peerAvatar = null)
+        val planB = P2pMergePlanner.plan(peer, me, emptySet(), emptySet(),
+            myDeleteLog = emptyMap(), peerDeleteLog = mapOf("dead" to 100L), myAvatar = null, peerAvatar = null)
+        assertTrue(planA.toPull.isEmpty())
+        assertEquals(listOf("dead"), planB.toDeleteLocal)
+    }
+
+    @Test
+    fun `命中删除日志的冲突条目被抑制`() {
+        // 病态双态：A 既有 x 又在删除日志（如百度删除失败残留）；hash 不同本应冲突
+        val me = snapshot(mapOf("x" to entry("x", hash = "hA")))
+        val peer = snapshot(mapOf("x" to entry("x", hash = "hB")))
+        val plan = P2pMergePlanner.plan(me, peer, emptySet(), emptySet(),
+            myDeleteLog = mapOf("x" to 100L), peerDeleteLog = emptyMap(), myAvatar = null, peerAvatar = null)
+        assertTrue(plan.conflicts.isEmpty())
+    }
 }
