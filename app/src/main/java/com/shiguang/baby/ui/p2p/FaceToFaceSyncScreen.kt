@@ -1,0 +1,326 @@
+package com.shiguang.baby.ui.p2p
+
+import android.app.Activity
+import android.view.WindowManager
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.shiguang.baby.data.p2p.P2pProgress
+import com.shiguang.baby.data.p2p.P2pProtocol
+import com.shiguang.baby.ui.theme.OnSurfaceVariant
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FaceToFaceSyncScreen(
+    onBack: () -> Unit,
+    viewModel: FaceToFaceSyncViewModel = viewModel(factory = FaceToFaceSyncViewModel.Factory())
+) {
+    val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+
+    // 同步期间保持屏幕常亮
+    DisposableEffect(Unit) {
+        val window = (context as? Activity)?.window
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "面对面同步",
+                        style = MaterialTheme.typography.displaySmall
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "返回"
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when (state.phase) {
+                F2FPhase.Discovering -> DiscoveringContent(viewModel, state)
+                F2FPhase.Connecting -> ConnectingContent()
+                F2FPhase.AwaitingAccept -> AwaitingAcceptContent(viewModel, state)
+                F2FPhase.Pairing -> PairingContent(viewModel, state)
+                F2FPhase.Syncing -> SyncingContent(state)
+                F2FPhase.Done -> DoneContent(viewModel, state, onBack)
+                F2FPhase.Failed -> FailedContent(viewModel, state)
+            }
+            if (state.phase == F2FPhase.Syncing) {
+                OutlinedButton(
+                    onClick = viewModel::cancel,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("取消同步")
+                }
+            }
+            state.errorMessage
+                ?.takeIf { state.phase == F2FPhase.Discovering || state.phase == F2FPhase.Pairing }
+                ?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error)
+                }
+            Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+
+    // 冲突裁决弹窗（发起方，逐项处理）
+    if (state.conflicts.isNotEmpty()) {
+        val conflict = state.conflicts.first()
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text(conflict.title) },
+            text = {
+                Column {
+                    Text("本机：${conflict.localSummary}")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("对方：${conflict.remoteSummary}")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.resolveConflict(conflict.uuid, P2pProtocol.KEEP_LOCAL) }) {
+                    Text("保留本机")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.resolveConflict(conflict.uuid, P2pProtocol.KEEP_PEER) }) {
+                    Text("保留对方")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DiscoveringContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFaceUiState) {
+    Spacer(modifier = Modifier.height(8.dp))
+    Text("发现的设备", style = MaterialTheme.typography.titleMedium)
+    if (state.devices.isEmpty()) {
+        Text(
+            text = "正在扫描…请确认两台手机都打开了此页面、连着同一个 Wi-Fi",
+            color = OnSurfaceVariant
+        )
+    } else {
+        state.devices.forEach { device ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(text = device.displayName)
+                    Text(
+                        text = "${device.host}:${device.port}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnSurfaceVariant
+                    )
+                }
+                Button(
+                    onClick = { viewModel.connectDevice(device) },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("连接")
+                }
+            }
+            HorizontalDivider()
+        }
+    }
+    Spacer(modifier = Modifier.height(12.dp))
+    Text("或手动连接", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = state.manualHost,
+            onValueChange = viewModel::updateManualHost,
+            label = { Text("IP 地址") },
+            singleLine = true,
+            modifier = Modifier.weight(2f)
+        )
+        OutlinedTextField(
+            value = state.manualPort,
+            onValueChange = viewModel::updateManualPort,
+            label = { Text("端口") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.weight(1f)
+        )
+    }
+    Button(
+        onClick = viewModel::connectManual,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("连接")
+    }
+    Text(
+        text = "本机地址：${state.localAddress.ifBlank { "未获取到（未连接 Wi-Fi？）" }}",
+        style = MaterialTheme.typography.bodySmall,
+        color = OnSurfaceVariant
+    )
+}
+
+@Composable
+private fun ConnectingContent() {
+    Spacer(modifier = Modifier.height(24.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("正在连接…", color = OnSurfaceVariant)
+    }
+}
+
+@Composable
+private fun AwaitingAcceptContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFaceUiState) {
+    Spacer(modifier = Modifier.height(24.dp))
+    Text("对方请求同步", style = MaterialTheme.typography.titleMedium)
+    Text("接受后把配对码告诉对方，在其手机上输入", color = OnSurfaceVariant)
+    state.pairCode?.let {
+        Text(
+            text = it.chunked(3).joinToString(" "),
+            style = MaterialTheme.typography.displaySmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+    Row {
+        Button(
+            onClick = { viewModel.respondAcceptance(true) },
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("接受同步")
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        OutlinedButton(
+            onClick = { viewModel.respondAcceptance(false) },
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("拒绝")
+        }
+    }
+}
+
+@Composable
+private fun PairingContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFaceUiState) {
+    Spacer(modifier = Modifier.height(24.dp))
+    Text("输入对方手机上显示的 6 位配对码", style = MaterialTheme.typography.titleMedium)
+    OutlinedTextField(
+        value = state.pairCodeInput,
+        onValueChange = viewModel::updatePairCodeInput,
+        label = { Text("配对码") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    Button(
+        onClick = viewModel::startInitiatorSync,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("开始同步")
+    }
+}
+
+@Composable
+private fun SyncingContent(state: FaceToFaceUiState) {
+    Spacer(modifier = Modifier.height(24.dp))
+    when (val p = state.progress) {
+        is P2pProgress.Exchanging -> Text("正在交换数据索引…", color = OnSurfaceVariant)
+        is P2pProgress.Merging -> Text("正在比对…", color = OnSurfaceVariant)
+        is P2pProgress.Transferring -> {
+            Text("${p.label} ${p.current}/${p.total}", color = OnSurfaceVariant)
+            LinearProgressIndicator(
+                progress = { if (p.total == 0) 1f else p.current.toFloat() / p.total },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        is P2pProgress.Conflicting -> Text("等待冲突处理…（剩余 ${p.pending}）", color = OnSurfaceVariant)
+        else -> Text("同步中…", color = OnSurfaceVariant)
+    }
+}
+
+@Composable
+private fun DoneContent(
+    viewModel: FaceToFaceSyncViewModel,
+    state: FaceToFaceUiState,
+    onBack: () -> Unit
+) {
+    Spacer(modifier = Modifier.height(24.dp))
+    Text("同步完成", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    state.summary?.let {
+        Text("上传 ${it.uploaded} · 下载 ${it.downloaded} · 删除 ${it.deleted} · 冲突 ${it.conflictCount}")
+    }
+    Button(onClick = viewModel::retry, shape = RoundedCornerShape(12.dp)) {
+        Text("再同步一次")
+    }
+    OutlinedButton(onClick = onBack, shape = RoundedCornerShape(12.dp)) {
+        Text("返回")
+    }
+}
+
+@Composable
+private fun FailedContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFaceUiState) {
+    Spacer(modifier = Modifier.height(24.dp))
+    Text("同步失败", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+    Text(
+        text = state.errorMessage ?: "未知错误",
+        color = MaterialTheme.colorScheme.error
+    )
+    Button(onClick = viewModel::retry, shape = RoundedCornerShape(12.dp)) {
+        Text("重试")
+    }
+}

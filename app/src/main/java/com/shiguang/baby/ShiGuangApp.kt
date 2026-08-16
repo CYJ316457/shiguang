@@ -8,6 +8,8 @@ import com.shiguang.baby.data.baidu.BaiduAuthRepository
 import com.shiguang.baby.data.baidu.BaiduPanClient
 import com.shiguang.baby.data.baidu.BaiduTokenStore
 import com.shiguang.baby.data.database.AppDatabase
+import com.shiguang.baby.data.p2p.AndroidP2pLocalStore
+import com.shiguang.baby.data.p2p.P2pSyncEngine
 import com.shiguang.baby.data.repository.BabyRepository
 import com.shiguang.baby.data.repository.MediaRepository
 import com.shiguang.baby.data.sync.DeleteLogStore
@@ -37,6 +39,8 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
         private set
     lateinit var syncCoordinator: SyncCoordinator
         private set
+    lateinit var p2pSyncEngine: P2pSyncEngine
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -59,6 +63,11 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
             mediaRepository = mediaRepository,
             deleteLogStore = deleteLogStore
         )
+
+        val p2pLocalStore = AndroidP2pLocalStore(
+            this, mediaRepository, babyRepository, deleteLogStore
+        )
+        p2pSyncEngine = P2pSyncEngine(p2pLocalStore)
     }
 
     companion object {

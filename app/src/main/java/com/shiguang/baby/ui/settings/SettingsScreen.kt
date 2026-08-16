@@ -63,6 +63,7 @@ fun SettingsScreen(
     onOnboardingFinished: () -> Unit = {},
     onOpenShareTimeline: () -> Unit = {},
     onOpenBaiduSync: () -> Unit = {},
+    onOpenFaceToFaceSync: () -> Unit = {},
     onOpenAvatarPicker: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory())
 ) {
@@ -276,6 +277,14 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("百度网盘同步")
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = onOpenFaceToFaceSync,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("面对面同步")
                 }
                 Spacer(modifier = Modifier.height(32.dp))
                 HorizontalDivider()

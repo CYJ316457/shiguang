@@ -12,6 +12,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.shiguang.baby.ui.home.HomeScreen
 import com.shiguang.baby.ui.home.HomeViewModel
+import com.shiguang.baby.ui.p2p.FaceToFaceSyncScreen
 import com.shiguang.baby.ui.preview.MediaPreviewScreen
 import com.shiguang.baby.ui.settings.AvatarPickerScreen
 import com.shiguang.baby.ui.settings.SettingsScreen
@@ -27,6 +28,7 @@ object Routes {
     const val PREVIEW = "preview/{mediaId}"
     const val SHARE_TIMELINE = "shareTimeline"
     const val BAIDU_SYNC = "baiduSync"
+    const val FACE_TO_FACE = "faceToFaceSync"
 
     fun preview(mediaId: Long) = "preview/$mediaId"
 }
@@ -104,6 +106,7 @@ fun AppNavigation() {
                 onOnboardingFinished = {},
                 onOpenShareTimeline = { navController.navigate(Routes.SHARE_TIMELINE) },
                 onOpenBaiduSync = { navController.navigate(Routes.BAIDU_SYNC) },
+                onOpenFaceToFaceSync = { navController.navigate(Routes.FACE_TO_FACE) },
                 onOpenAvatarPicker = { navController.navigate(Routes.AVATAR_PICKER) },
                 viewModel = settingsViewModel
             )
@@ -137,6 +140,10 @@ fun AppNavigation() {
 
         composable(Routes.BAIDU_SYNC) {
             BaiduSyncScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.FACE_TO_FACE) {
+            FaceToFaceSyncScreen(onBack = { navController.popBackStack() })
         }
     }
 }
