@@ -96,14 +96,21 @@ class SyncCoordinator(
             _conflicts.value = plan.conflicts
 
             // 远端删除：删除日志中远端仍存在的条目 → 删远端文件；已两边都没有 → 清日志
+            // 注：这些条目不能进入 downloads（文件已删，下载必 404），见下方 filterNot
             var remoteDeleted = 0
+            val deletedUuids = mutableSetOf<String>()
             deleteLogStore?.let { logStore ->
+                // 已知限制：百度通道不传播墓碑——纯百度多设备场景下，另一台未删除的设备
+                // 下次同步会重新上传该条目（复活）；与局域网通道配合使用时删除持久。
                 val deletePlan = DeleteLogPlanner.plan(logStore.all(), remote.media, local.media)
                 for (entry in deletePlan.toDeleteRemote) {
-                    if (pan.deleteFiles(listOf("$REMOTE_FILES/${entry.file}"))) remoteDeleted++
+                    if (pan.deleteFiles(listOf("$REMOTE_FILES/${entry.file}"))) {
+                        remoteDeleted++
+                        deletedUuids += entry.uuid
+                    }
                 }
                 logStore.clear(deletePlan.toClearLog)
-                logStore.purgeOlderThan(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
+                deleteLogStore.purgeOlderThan(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
             }
 
             var uploaded = 0
@@ -125,7 +132,7 @@ class SyncCoordinator(
             }
 
             // downloads
-            val downloads = plan.toDownload
+            val downloads = plan.toDownload.filterNot { it.uuid in deletedUuids }
             downloads.forEachIndexed { index, entry ->
                 _progress.value = SyncProgress.Downloading(index + 1, downloads.size, entry.uuid.take(8))
                 applyDownloadedMedia(entry)
