@@ -3,6 +3,7 @@ package com.shiguang.baby.data.p2p
 import java.io.IOException
 import java.io.InputStream
 
+/** 注意 payload 为引用语义（data class 含 ByteArray，equals/hashCode 按引用比较）。 */
 data class Frame(val type: Int, val payload: ByteArray)
 
 class P2pProtocolException(message: String) : Exception(message)
@@ -14,6 +15,7 @@ object FrameCodec {
     const val MAX_PAYLOAD_BYTES = 1 shl 20 // 1MB；二进制块 ≤512KB 由发送方保证
 
     fun encode(type: Int, payload: ByteArray): ByteArray {
+        require(type in 0..255) { "帧类型非法: $type" }
         require(payload.size <= MAX_PAYLOAD_BYTES) { "payload 超长: ${payload.size}" }
         val out = ByteArray(5 + payload.size)
         out[0] = ((payload.size ushr 24) and 0xFF).toByte()
@@ -25,10 +27,14 @@ object FrameCodec {
         return out
     }
 
-    /** 正常关闭（读到 0 字节）返回 null；中途断流抛 IOException；超长抛 P2pProtocolException。 */
+    /** 正常关闭（读到 0 字节）返回 null；中途断流（含帧头部分读取）抛 IOException；超长抛 P2pProtocolException。 */
     fun decode(input: InputStream): Frame? {
         val header = ByteArray(5)
-        if (!readFully(input, header)) return null
+        val headerRead = readFully(input, header)
+        if (headerRead == 0) return null
+        if (headerRead < header.size) {
+            throw IOException("帧头中断：仅读到 $headerRead/5 字节")
+        }
         val size = ((header[0].toInt() and 0xFF) shl 24) or
             ((header[1].toInt() and 0xFF) shl 16) or
             ((header[2].toInt() and 0xFF) shl 8) or
@@ -37,19 +43,20 @@ object FrameCodec {
             throw P2pProtocolException("帧长度非法: $size")
         }
         val payload = ByteArray(size)
-        if (size > 0 && !readFully(input, payload)) {
+        if (size > 0 && readFully(input, payload) < size) {
             throw IOException("帧中断：声明 $size 字节但流提前结束")
         }
         return Frame(header[4].toInt() and 0xFF, payload)
     }
 
-    private fun readFully(input: InputStream, buf: ByteArray): Boolean {
+    /** 循环读满 buf，返回实际读到的字节数（0 表示流已干净关闭）。 */
+    private fun readFully(input: InputStream, buf: ByteArray): Int {
         var off = 0
         while (off < buf.size) {
             val n = input.read(buf, off, buf.size - off)
-            if (n <= 0) return false
+            if (n <= 0) return off
             off += n
         }
-        return true
+        return off
     }
 }
