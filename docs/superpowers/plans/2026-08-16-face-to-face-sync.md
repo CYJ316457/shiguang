@@ -2105,7 +2105,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
             // 应用本地删除 / meta / baby
             deletedCount = plan.toDeleteLocal.size
             if (plan.toDeleteLocal.isNotEmpty()) store.deleteLocal(plan.toDeleteLocal)
-            for (meta in plan.metaApplyPeerWins) applyPeerMeta(meta)
+            for (meta in plan.metaApplyPeerWins) store.applyMeta(meta)
             plan.babyApplyPeer?.let { store.applyBaby(it) }
 
             val summary = P2pSyncSummary(uploaded, downloaded, deletedCount, plan.conflicts.size)
@@ -2200,7 +2200,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
             // 应用本地
             deletedCount = plan.toDeleteLocal.size
             if (plan.toDeleteLocal.isNotEmpty()) store.deleteLocal(plan.toDeleteLocal)
-            for (meta in plan.metaApplyPeerWins) applyPeerMeta(meta)
+            for (meta in plan.metaApplyPeerWins) store.applyMeta(meta)
             plan.babyApplyPeer?.let { store.applyBaby(it) }
             if (babyConflictKeepPeer) {
                 peerSnapshot.baby?.let { store.applyBaby(it) }
@@ -2330,14 +2330,6 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
             served++
         }
         return served
-    }
-
-    private suspend fun applyPeerMeta(entry: SyncMediaEntry) {
-        val snapshot = store.buildSnapshot()
-        val mine = snapshot.media[entry.uuid] ?: return
-        if (mine.contentHash == entry.contentHash && entry.updatedAt > mine.updatedAt) {
-            store.applyMedia(entry.copy(), File.createTempFile("meta_", ".tmp").apply { deleteOnExit() })
-        }
     }
 
     private suspend fun buildHelloAck(snapshot: LocalSyncSnapshot, deviceName: String, deviceId: String): P2pMessage.HelloAck {
