@@ -76,18 +76,24 @@ class BaiduPanClient(
         }
     }
 
-    /** 删除远端文件。filelist 为 URL 编码的 JSON 数组字符串。 */
+    /** 删除远端文件（网盘绝对路径）。远端已不存在的条目视为成功（幂等）。 */
     suspend fun deleteFiles(remotePaths: List<String>): Boolean = withContext(Dispatchers.IO) {
         if (remotePaths.isEmpty()) return@withContext true
         val token = auth.getValidAccessToken()
-        val url = "https://pan.baidu.com/rest/2.0/xpan/file?method=delete&access_token=$token"
-        val body = ("filelist=" + enc(JSONArray(remotePaths).toString()))
+        val url = "https://pan.baidu.com/rest/2.0/xpan/file?method=filemanager&opera=delete&access_token=$token"
+        val body = ("filelist=" + enc(JSONArray(remotePaths).toString()) + "&async=0")
             .toRequestBody("application/x-www-form-urlencoded".toMediaType())
         val req = Request.Builder().url(url).post(body).build()
         http.newCall(req).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) return@withContext false
-            runCatching { JSONObject(text).optInt("errno", -1) == 0 }.getOrDefault(false)
+            runCatching {
+                val errno = JSONObject(text).optInt("errno", -1)
+                if (errno != 0 && errno != 12 && errno != -9) {
+                    Log.w(TAG, "delete errno=$errno paths=$remotePaths")
+                }
+                errno == 0 || errno == 12 || errno == -9
+            }.getOrDefault(false)
         }
     }
 
