@@ -1766,6 +1766,8 @@ git commit -m "重构：提取本地快照构建器并新增P2P本地存储"
 
 ### Task 11: P2pSyncEngine（会话编排引擎）
 
+> **实现勘误（执行期发现）**：下方原会话脚本（双端交替发起 FileRequest）存在死锁缺陷——发起方冲突弹窗期间双方可能同时阻塞读、互等消息。实现改为**单驱动模型**：发起方是唯一驱动者，基于同一份交换快照**代算对方计划**（`P2pMergePlanner.plan(peer, me, ...)`——两端计划互补性已由 T8 双视角测试保证），依次完成：冲突裁决（弹窗后发 ConflictChoice）→ 拉取（FileRequest，对方 serve）→ 推送（新消息 `FilePush(entryJson)` 携带完整元数据 + CHUNK + FileEnd，对方被动接收 apply）→ baby 传输（新消息 `BabyUpdate(babyJson)`）→ Done 交换。响应方为纯 serve 循环（处理 FileRequest/FilePush/ConflictChoice/BabyUpdate/Done/Cancel/Err），不主动发起任何请求。下方代码中的 `runInitiator`/`runResponder`/会话脚本图**以此勘误为准**，辅助函数（pullFiles/receiveOneFile/serveRequest/buildHelloAck/decodePeerSnapshot/avatarEntry/ensureSpace/md5Hex/finish*）仍有效；`applyPeerMeta` 已改用 `store.applyMeta`（T10 审查修正）。协议扩展（FilePush/BabyUpdate）随本任务一并加入 P2pProtocol.kt 并补往返测试。
+
 **Files:**
 - Create: `app/src/main/java/com/shiguang/baby/data/p2p/P2pSyncEngine.kt`
 - Test: `app/src/test/java/com/shiguang/baby/data/p2p/P2pSyncEngineTest.kt`
