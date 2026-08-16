@@ -90,6 +90,8 @@ dependencies {
     implementation(libs.androidx.browser)
 
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
+    // JVM 单测提供真实 org.json（android.jar 只有 stub，会抛 "Stub!"）
+    testImplementation("org.json:json:20240303")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.0")
 }
