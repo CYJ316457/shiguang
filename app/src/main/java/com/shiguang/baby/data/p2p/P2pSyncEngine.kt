@@ -24,7 +24,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.IOException
 import java.security.MessageDigest
 
 data class P2pSyncSummary(
@@ -130,7 +129,9 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
             pushList += myPlan.conflicts.mapNotNull { c ->
                 if (c.kind == ConflictKind.MEDIA_CONTENT && choices[c.uuid] == P2pProtocol.KEEP_LOCAL) c.localMedia else null
             }
-            pushFiles(conn, pushList) { uploaded += it }
+            val pushed = pushFiles(conn, pushList)
+            uploaded += pushed.size
+            if (pushed.isNotEmpty()) store.markSynced(pushed) // 推送确认：清 dirty，防止对方删除后被陈旧 dirty 复活
 
             // baby：对方需要的我的 baby（对方视角 babyApplyPeer，或出生日期冲突本机胜）
             val babyForPeer = peerPlan.babyApplyPeer ?: mySnapshot.baby?.takeIf { babyKeepLocal }
@@ -150,11 +151,14 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
             val summary = P2pSyncSummary(uploaded, downloaded, deletedCount, myPlan.conflicts.size)
             conn.sendText(P2pProtocol.encode(P2pMessage.Done(summary.uploaded, summary.downloaded, summary.deleted, summary.conflictCount)))
             val finalText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
-            (P2pProtocol.decode(finalText) as? P2pMessage.Done)
-                ?: throw P2pProtocolException("期望 Done")
+            when (val final = P2pProtocol.decode(finalText)) {
+                is P2pMessage.Done -> Unit
+                is P2pMessage.Cancel -> throw P2pCancelled(final.reason)
+                else -> throw P2pProtocolException("期望 Done")
+            }
             finishDone(summary)
         } catch (e: P2pCancelled) {
-            finishFailed("同步已取消")
+            finishFailed(e.message ?: "同步已取消")
         } catch (e: CancellationException) {
             runCatching { conn.close() }
             throw e
@@ -210,10 +214,17 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                 val text = conn.receiveText() ?: throw P2pProtocolException("连接中断")
                 when (val msg = P2pProtocol.decode(text)) {
                     is P2pMessage.ConflictChoice -> Unit // 裁决结果由发起方的拉取/推送/BabyUpdate 体现，本地无需动作
-                    is P2pMessage.FileRequest -> uploaded += serveRequest(conn, msg.uuids)
+                    is P2pMessage.FileRequest -> {
+                        val served = serveRequest(conn, msg.uuids)
+                        uploaded += served.size
+                        if (served.isNotEmpty()) store.markSynced(served) // 服务确认：对方已取走，清 dirty 防复活
+                    }
                     is P2pMessage.FilePush -> {
                         val entry = decodeEntryJson(msg.entryJson)
                         if (entry != null) {
+                            if (entry.fileSize > 0 && store.freeBytes() < entry.fileSize) {
+                                throw P2pCancelled("本机存储空间不足（需约 ${maxOf(1L, entry.fileSize / 1024 / 1024)}MB）")
+                            }
                             _progress.value = P2pProgress.Transferring("接收推送", downloaded + 1, 0)
                             if (receiveFileBody(conn, entry)) downloaded++
                         } else {
@@ -222,8 +233,10 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                     }
                     is P2pMessage.BabyUpdate -> {
                         val baby = runCatching { SyncPackageCodec.decodeBaby(msg.babyJson) }.getOrNull()
-                        if (baby != null) store.applyBaby(baby)
-                        babyUpdatedByPush = true
+                        if (baby != null) {
+                            store.applyBaby(baby)
+                            babyUpdatedByPush = true
+                        }
                     }
                     is P2pMessage.Done -> break@loop
                     is P2pMessage.Cancel -> throw P2pCancelled(msg.reason)
@@ -242,7 +255,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
             conn.sendText(P2pProtocol.encode(P2pMessage.Done(summary.uploaded, summary.downloaded, summary.deleted, summary.conflictCount)))
             finishDone(summary)
         } catch (e: P2pCancelled) {
-            finishFailed("同步已取消")
+            finishFailed(e.message ?: "同步已取消")
         } catch (e: CancellationException) {
             runCatching { conn.close() }
             throw e
@@ -258,8 +271,8 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
 
     private suspend fun ensureSpace(entries: List<SyncMediaEntry>) {
         val totalBytes = entries.sumOf { it.fileSize }.coerceAtLeast(0L)
-        if (totalBytes > 0 && store.freeBytes() in 1 until totalBytes) {
-            throw P2pCancelled("本机存储空间不足（需约 ${totalBytes / 1024 / 1024}MB）")
+        if (totalBytes > 0 && store.freeBytes() in 0 until totalBytes) {
+            throw P2pCancelled("本机存储空间不足（需约 ${maxOf(1L, totalBytes / 1024 / 1024)}MB）")
         }
     }
 
@@ -271,13 +284,14 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         for (entry in entries) {
             _progress.value = P2pProgress.Transferring("拉取", done + 1, entries.size)
             val metaText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
-            val first = P2pProtocol.decode(metaText)
-            if (first is P2pMessage.FileEnd) continue // 对方文件缺失，跳过
-            val meta = first as? P2pMessage.FileMeta
-                ?: throw P2pProtocolException("期望 FileMeta")
-            if (receiveFileBody(conn, entry, meta.contentHash)) {
-                done++
-                onApplied(1)
+            when (val first = P2pProtocol.decode(metaText)) {
+                is P2pMessage.FileEnd -> continue // 对方文件缺失，跳过
+                is P2pMessage.Cancel -> throw P2pCancelled(first.reason)
+                is P2pMessage.FileMeta -> if (receiveFileBody(conn, entry, first.contentHash)) {
+                    done++
+                    onApplied(1)
+                }
+                else -> throw P2pProtocolException("期望 FileMeta")
             }
         }
     }
@@ -285,7 +299,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
     /**
      * 接收单文件数据体（CHUNK…→FileEnd），校验哈希后落地。
      * 拉取路径传 metaHash（来自 FileMeta 声明）；推送路径（FilePush）用 entry.contentHash。
-     * 返回是否成功（哈希不符跳过该文件，整体继续）。
+     * 返回是否成功（仅哈希不符跳过该文件，整体继续）；IO/落地异常向上传播终止会话。
      */
     private suspend fun receiveFileBody(conn: P2pConnection, entry: SyncMediaEntry, metaHash: String? = null): Boolean {
         val expectedHash = metaHash ?: entry.contentHash
@@ -316,8 +330,6 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                 }
                 true
             }
-        } catch (_: IOException) {
-            false
         } finally {
             tmp.delete() // 落地成功时文件已被 rename 走，delete 为无害 no-op
         }
@@ -331,12 +343,12 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         }
     }
 
-    /** 推送：对每个 entry 发 FilePush(单条 entry JSON) + CHUNK… + FileEnd（接收方被动落地）。 */
-    private suspend fun pushFiles(conn: P2pConnection, entries: List<SyncMediaEntry>, onSent: (Int) -> Unit) {
-        if (entries.isEmpty()) return
-        var sent = 0
+    /** 推送：对每个 entry 发 FilePush(单条 entry JSON) + CHUNK… + FileEnd（接收方被动落地）。返回实际发送成功的 uuid。 */
+    private suspend fun pushFiles(conn: P2pConnection, entries: List<SyncMediaEntry>): List<String> {
+        if (entries.isEmpty()) return emptyList()
+        val sent = mutableListOf<String>()
         for (entry in entries) {
-            _progress.value = P2pProgress.Transferring("推送", sent + 1, entries.size)
+            _progress.value = P2pProgress.Transferring("推送", sent.size + 1, entries.size)
             val file = store.mediaFile(entry.uuid) ?: continue // 推送方自行跳过，接收方不感知此文件，无帧错位
             conn.sendText(P2pProtocol.encode(P2pMessage.FilePush(encodeEntryJson(entry))))
             FileInputStream(file).use { input ->
@@ -347,14 +359,14 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                 }
             }
             conn.sendText(P2pProtocol.encode(P2pMessage.FileEnd(entry.uuid, entry.contentHash)))
-            sent++
-            onSent(1)
+            sent += entry.uuid
         }
+        return sent
     }
 
-    /** serve 拉取请求：逐文件 FileMeta + CHUNK… + FileEnd；文件缺失时发 FileEnd 空标记让拉取方跳过。返回服务数。 */
-    private suspend fun serveRequest(conn: P2pConnection, uuids: List<String>): Int {
-        var served = 0
+    /** serve 拉取请求：逐文件 FileMeta + CHUNK… + FileEnd；文件缺失时发 FileEnd 空标记让拉取方跳过。返回成功服务的 uuid。 */
+    private suspend fun serveRequest(conn: P2pConnection, uuids: List<String>): List<String> {
+        val served = mutableListOf<String>()
         val snapshot = store.buildSnapshot()
         val avatarMeta = store.avatarMeta()
         for ((index, uuid) in uuids.withIndex()) {
@@ -376,7 +388,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                 }
             }
             conn.sendText(P2pProtocol.encode(P2pMessage.FileEnd(uuid, entry.contentHash)))
-            served++
+            served += uuid
         }
         return served
     }

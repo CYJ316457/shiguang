@@ -17,7 +17,7 @@ object SyncPackageCodec {
             put("mediaCount", m.mediaCount)
             put("contentHash", m.contentHash)
             put("appVersion", m.appVersion)
-        }.toString(2)
+        }.toString()
     }
 
     fun decodeManifest(json: String): SyncManifest {
@@ -41,7 +41,7 @@ object SyncPackageCodec {
             put("avatarFile", b.avatarFile)
             put("createdAt", b.createdAt)
             put("updatedAt", b.updatedAt)
-        }.toString(2)
+        }.toString()
     }
 
     fun decodeBaby(json: String): SyncBaby {
@@ -79,7 +79,7 @@ object SyncPackageCodec {
         return JSONObject().apply {
             put("formatVersion", index.formatVersion)
             put("items", arr)
-        }.toString(2)
+        }.toString()
     }
 
     fun decodeMediaIndex(json: String): SyncMediaIndex {

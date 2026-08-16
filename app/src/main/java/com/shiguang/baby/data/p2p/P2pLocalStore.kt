@@ -33,6 +33,8 @@ interface P2pLocalStore {
     suspend fun applyMedia(entry: SyncMediaEntry, downloadedFile: File)
     /** 仅应用元数据（备注等 LWW 胜出），不移动文件。条目不存在时忽略。 */
     suspend fun applyMeta(entry: SyncMediaEntry)
+    /** 标记条目已成功发布到对方（清除 syncDirty）。 */
+    suspend fun markSynced(uuids: Collection<String>)
     suspend fun deleteLocal(uuids: Collection<String>)
     suspend fun avatarMeta(): AvatarMeta?
     suspend fun avatarFile(): File?
@@ -136,6 +138,10 @@ class AndroidP2pLocalStore(
                 syncDirty = false
             )
         )
+    }
+
+    override suspend fun markSynced(uuids: Collection<String>) {
+        uuids.forEach { mediaRepository.clearDirty(it) }
     }
 
     override suspend fun deleteLocal(uuids: Collection<String>) {

@@ -62,6 +62,9 @@ class P2pSyncEngineTest {
             appliedMeta += entry.uuid
             media = media + (entry.uuid to entry)
         }
+        override suspend fun markSynced(uuids: Collection<String>) {
+            dirty = dirty - uuids.toSet()
+        }
         override suspend fun deleteLocal(uuids: Collection<String>) {
             deleted += uuids
             media = media - uuids.toSet()
@@ -219,5 +222,46 @@ class P2pSyncEngineTest {
         val (iRes, _) = runSession(iStore, rStore)
         assertTrue(iRes is P2pProgress.Done)
         assertTrue(iStore.applied.isEmpty())
+    }
+
+    @Test
+    fun `双会话删除复活回归`() {
+        // 会话1：A 有新照片 y（dirty）推给 B
+        val iStore = FakeStore(media = mapOf("y" to entry("y", hash = md5(byteArrayOf(1)))), files = mapOf("y" to byteArrayOf(1)), dirty = setOf("y"))
+        val rStore = FakeStore()
+        runSession(iStore, rStore)
+        assertTrue(rStore.applied.contains("y"))
+        assertTrue("推送后 A 的 dirty 应清除") { !iStore.dirty.contains("y") }
+        // 会话2：B 删除 y，A 不再有陈旧 dirty → 不复活
+        rStore.media = rStore.media - "y"
+        rStore.files = rStore.files - "y"
+        rStore.deleteLog = mapOf("y" to 999L)
+        iStore.deleteLog = emptyMap()
+        val (iRes, rRes) = runSession(iStore, rStore)
+        assertTrue(iRes is P2pProgress.Done && rRes is P2pProgress.Done)
+        assertTrue("A 应应用删除而不复活") { !iStore.media.containsKey("y") }
+        assertEquals(listOf("y"), iStore.deleted)
+    }
+
+    @Test
+    fun `出生日期冲突保留本机`() {
+        val iBaby = SyncBaby("b", "小宝", 100L, null, 1L, updatedAt = 10L)
+        val rBaby = SyncBaby("b", "小宝", 200L, null, 1L, updatedAt = 20L)
+        val iStore = FakeStore(baby = iBaby)
+        val rStore = FakeStore(baby = rBaby)
+        runSession(iStore, rStore) { cs -> mapOf(cs.first().uuid to P2pProtocol.KEEP_LOCAL) }
+        assertEquals(100L, rStore.baby?.birthDate)
+        assertEquals(100L, iStore.baby?.birthDate)
+    }
+
+    @Test
+    fun `出生日期冲突保留对方`() {
+        val iBaby = SyncBaby("b", "小宝", 100L, null, 1L, updatedAt = 10L)
+        val rBaby = SyncBaby("b", "小宝", 200L, null, 1L, updatedAt = 20L)
+        val iStore = FakeStore(baby = iBaby)
+        val rStore = FakeStore(baby = rBaby)
+        runSession(iStore, rStore) { cs -> mapOf(cs.first().uuid to P2pProtocol.KEEP_PEER) }
+        assertEquals(200L, iStore.baby?.birthDate)
+        assertEquals(200L, rStore.baby?.birthDate)
     }
 }
