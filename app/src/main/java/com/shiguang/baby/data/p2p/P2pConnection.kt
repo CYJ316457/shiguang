@@ -1,0 +1,104 @@
+package com.shiguang.baby.data.p2p
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.charset.StandardCharsets
+
+/** 单条 TCP 连接上的帧收发。发送线程安全（写锁），接收由会话脚本单线程驱动。 */
+class P2pConnection(
+    private val input: InputStream,
+    private val output: OutputStream,
+    private val onClosed: () -> Unit = {}
+) {
+    private val writeLock = Any()
+    @Volatile private var closed = false
+
+    fun sendText(json: String) = send(FrameCodec.TYPE_TEXT, json.toByteArray(StandardCharsets.UTF_8))
+
+    fun sendBinary(bytes: ByteArray) = send(FrameCodec.TYPE_BINARY, bytes)
+
+    private fun send(type: Int, payload: ByteArray) {
+        val encoded = FrameCodec.encode(type, payload)
+        synchronized(writeLock) {
+            output.write(encoded)
+            output.flush()
+        }
+    }
+
+    /** 读一帧；流正常关闭返回 null。 */
+    fun receiveFrame(): Frame? = FrameCodec.decode(input)
+
+    /** 读一帧并要求是文本帧，返回其 JSON 字符串；二进制帧抛协议异常。 */
+    fun receiveText(): String? {
+        val frame = receiveFrame() ?: return null
+        if (frame.type != FrameCodec.TYPE_TEXT) {
+            throw P2pProtocolException("期望文本帧，收到类型 ${frame.type}")
+        }
+        return String(frame.payload, StandardCharsets.UTF_8)
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        runCatching { input.close() }
+        runCatching { output.close() }
+        runCatching { onClosed() }
+    }
+}
+
+/** TCP 服务端。默认端口 17520 起，被占用则 +1 递增尝试（方便 adb forward 固定转发）。 */
+class P2pServer {
+    private var serverSocket: ServerSocket? = null
+
+    /** 返回实际监听端口；全部候选端口被占用时抛 IOException。 */
+    fun start(preferredPort: Int = DEFAULT_PORT): Int {
+        var port = preferredPort
+        var lastError: IOException? = null
+        for (i in 0 until 20) {
+            try {
+                serverSocket = ServerSocket(port)
+                return port
+            } catch (e: IOException) {
+                lastError = e
+                port++
+            }
+        }
+        throw lastError ?: IOException("无法监听端口")
+    }
+
+    suspend fun accept(): P2pConnection = withContext(Dispatchers.IO) {
+        val socket = serverSocket?.accept() ?: throw IOException("服务端未启动")
+        socket.tcpNoDelay = true
+        P2pConnection(socket.getInputStream(), socket.getOutputStream()) { runCatching { socket.close() } }
+    }
+
+    fun stop() {
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+    }
+
+    companion object {
+        const val DEFAULT_PORT = 17520
+    }
+}
+
+object P2pClient {
+    suspend fun connect(host: String, port: Int, timeoutMs: Int = 10_000): P2pConnection =
+        withContext(Dispatchers.IO) {
+            val socket = Socket()
+            socket.tcpNoDelay = true
+            try {
+                socket.connect(InetSocketAddress(host, port), timeoutMs)
+            } catch (e: Exception) {
+                runCatching { socket.close() }
+                throw e
+            }
+            P2pConnection(socket.getInputStream(), socket.getOutputStream()) { runCatching { socket.close() } }
+        }
+}
