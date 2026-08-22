@@ -139,7 +139,11 @@ class BaiduPanClient(
             resp.body?.byteStream()?.use { input ->
                 dest.outputStream().use { output -> input.copyTo(output) }
             } ?: return@withContext false
-            dest.exists() && dest.length() > 0
+            // dlink 出错时可能 HTTP 200 + JSON 错误体；用目录元数据 size 校验内容完整性
+            val ok = dest.exists() && dest.length() > 0 &&
+                (target.size <= 0L || dest.length() == target.size)
+            if (!ok) dest.delete()
+            ok
         }
     }
 
