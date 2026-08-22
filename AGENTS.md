@@ -76,9 +76,13 @@ ShiGuangApp (Application) ── 持有 Repository 实例
 - 图片加载使用 **Coil** (`AsyncImage`)
 
 ### 已知问题
-- **Kotlin 2.0.21 + AGP 8.7.3**：测试类编译到 `tmp/kotlin-classes/` 但测试框架不识别，需要额外配置 Gradle 类路径
-- **Windows 路径含中文**：已在 `gradle.properties` 中设置 `android.overridePathCheck=true`
-- 项目路径含中文（`拾光`），Git Bash 中部分命令需注意转义
+- **单元测试必须在无中文路径下运行**：项目路径含中文（拾光）会使 Gradle 测试 worker
+  类加载失败（ClassNotFoundException，首个测试类即崩），与 Kotlin/AGP 版本无关。
+  已建目录联接 `C:\AI\shiguang-ascii` → 本项目；跑测试：
+  `cd /c/AI/shiguang-ascii && ./gradlew.bat testDebugUnitTest`。
+  assembleDebug 不受影响，可从原目录执行。
+- **Windows 路径含中文**：gradle.properties 已设 android.overridePathCheck=true
+  （仅解决 AGP 构建期路径检查，不解决上述测试 worker 问题）。
 
 ## 文档
 
