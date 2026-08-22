@@ -69,6 +69,20 @@ fun EditMediaSheet(
     var draftTakenAt by remember(mediaItem.id) { mutableLongStateOf(mediaItem.takenAt) }
     var draftNote by remember(mediaItem.id) { mutableStateOf(mediaItem.note) }
     var draftTimeSource by remember(mediaItem.id) { mutableStateOf(mediaItem.timeSource) }
+    val originalUri = remember(mediaItem.id) { mediaItem.uri }
+
+    // 草稿文件所有权：未保存前属本 sheet；取消/被替换时回收，保存后随新 uri 由仓库接管
+    fun discardDraft() {
+        if (draftUri != originalUri) {
+            MediaFileHelper.deleteInternalUri(context, draftUri)
+            draftUri = originalUri
+        }
+    }
+
+    fun handleDismiss() {
+        discardDraft()
+        onDismiss()
+    }
 
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
 
@@ -97,6 +111,9 @@ fun EditMediaSheet(
             onError("保存媒体失败，请重试")
             return
         }
+        if (draftUri != originalUri) {
+            MediaFileHelper.deleteInternalUri(context, draftUri)
+        }
         draftUri = internalUri.toString()
         draftMediaType = mediaType
         draftMimeType = mimeType
@@ -111,7 +128,7 @@ fun EditMediaSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { handleDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
@@ -254,7 +271,7 @@ fun EditMediaSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedButton(
-                    onClick = onDismiss,
+                    onClick = { handleDismiss() },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) { Text("取消") }
