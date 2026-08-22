@@ -318,8 +318,14 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
     private suspend fun receiveFileBody(conn: P2pConnection, entry: SyncMediaEntry, metaHash: String? = null): Boolean {
         val expectedHash = metaHash ?: entry.contentHash
         val tmp = File.createTempFile("p2p_", ".tmp")
+        val maxBytes = when {
+            entry.uuid == AVATAR_UUID -> P2P_MAX_AVATAR_BYTES
+            entry.fileSize > 0 -> entry.fileSize + P2P_SIZE_SLACK_BYTES
+            else -> P2P_MAX_UNKNOWN_BYTES
+        }
         return try {
             FileOutputStream(tmp).use { out ->
+                var written = 0L
                 while (true) {
                     val frame = conn.receiveFrame() ?: throw P2pProtocolException("连接中断")
                     if (frame.type == FrameCodec.TYPE_TEXT) {
@@ -329,6 +335,10 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                             throw P2pProtocolException("文件流 uuid 不匹配")
                         }
                         break
+                    }
+                    written += frame.payload.size
+                    if (written > maxBytes) {
+                        throw P2pProtocolException("接收数据超过上限(${maxBytes / 1024 / 1024}MB)，中止会话")
                     }
                     out.write(frame.payload)
                 }
@@ -351,9 +361,12 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
 
     /** 消费并丢弃一个文件体（CHUNK…→FileEnd），用于 FilePush 元数据损坏时保持帧对齐。 */
     private fun skipFileBody(conn: P2pConnection) {
+        var discarded = 0L
         while (true) {
             val frame = conn.receiveFrame() ?: throw P2pProtocolException("连接中断")
             if (frame.type == FrameCodec.TYPE_TEXT) break
+            discarded += frame.payload.size
+            if (discarded > P2P_MAX_UNKNOWN_BYTES) throw P2pProtocolException("丢弃流超过上限，中止会话")
         }
     }
 
@@ -482,3 +495,8 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }
+
+/** 接收流大小上限：有声明用声明值+松量；头像与未声明场景兜底，防对端虚报写满磁盘。 */
+private const val P2P_SIZE_SLACK_BYTES = 1L * 1024 * 1024
+private const val P2P_MAX_AVATAR_BYTES = 20L * 1024 * 1024
+private const val P2P_MAX_UNKNOWN_BYTES = 600L * 1024 * 1024 // 媒体单文件上限 500MB
