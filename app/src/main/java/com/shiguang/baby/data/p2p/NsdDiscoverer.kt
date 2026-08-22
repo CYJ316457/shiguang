@@ -5,6 +5,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -69,6 +70,9 @@ class NsdDiscoverer(private val context: Context) {
     }
 
     private var registrationListener: NsdManager.RegistrationListener? = null
+
+    /** 注册失败原因（null=无）。UI 收集呈现，否则用户无从排查"扫不到我"。 */
+    val registrationError = MutableStateFlow<String?>(null)
     private var discoveryListener: NsdManager.DiscoveryListener? = null
 
     /** 返回是否成功发起注册（NSD 不可用时 false）。deviceId 编码进服务名后缀（#id8），
@@ -82,7 +86,9 @@ class NsdDiscoverer(private val context: Context) {
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {}
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                registrationError.value = "本机服务注册失败(code=$errorCode)，对方设备可能发现不了本机"
+            }
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
         }
@@ -97,6 +103,7 @@ class NsdDiscoverer(private val context: Context) {
     }
 
     fun stopRegister() {
+        registrationError.value = null
         val listener = registrationListener ?: return
         registrationListener = null
         runCatching { nsdManager?.unregisterService(listener) }

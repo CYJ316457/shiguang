@@ -91,6 +91,11 @@ class FaceToFaceSyncViewModel(
                 _uiState.update { s -> if (s.phase == F2FPhase.Syncing) s.copy(progress = p) else s }
             }
         }
+        viewModelScope.launch {
+            nsd.registrationError.collect { err ->
+                if (!err.isNullOrBlank()) _uiState.update { it.copy(errorMessage = err) }
+            }
+        }
     }
 
     /** 启动服务端监听 + NSD 广播与发现；监听就绪后才启动 accept 循环。 */
