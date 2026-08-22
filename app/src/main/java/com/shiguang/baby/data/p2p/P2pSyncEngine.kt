@@ -71,6 +71,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         var downloaded = 0
         var uploaded = 0
         var deletedCount = 0
+        val pendingMark = mutableListOf<String>() // 推送成功 uuid 收集，Done 双向确认后才 markSynced，中途失败保持 dirty 可重推
         try {
             conn.sendText(P2pProtocol.encode(P2pMessage.Hello(P2P_PROTOCOL_VERSION, deviceName, deviceId, pairCode)))
             val ackText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
@@ -136,7 +137,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
             }
             val pushed = pushFiles(conn, pushList)
             uploaded += pushed.size
-            if (pushed.isNotEmpty()) store.markSynced(pushed) // 推送确认：清 dirty，防止对方删除后被陈旧 dirty 复活
+            pendingMark += pushed // Done 双向确认后再清 dirty，中途失败保持 dirty 可重推
 
             // baby：对方需要的我的 baby（对方视角 babyApplyPeer，或出生日期冲突本机胜）
             val babyForPeer = peerPlan.babyApplyPeer ?: mySnapshot.baby?.takeIf { babyKeepLocal }
@@ -161,6 +162,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                 is P2pMessage.Cancel -> throw P2pCancelled(final.reason)
                 else -> throw P2pProtocolException("期望 Done")
             }
+            if (pendingMark.isNotEmpty()) store.markSynced(pendingMark)
             finishDone(summary)
         } catch (e: P2pCancelled) {
             finishFailed(e.message ?: "同步已取消")
@@ -185,6 +187,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         var downloaded = 0
         var uploaded = 0
         var deletedCount = 0
+        val pendingMark = mutableListOf<String>() // 服务成功 uuid 收集，Done 双向确认后才 markSynced，中途失败保持 dirty 可重推
         try {
             val helloText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
             val hello = P2pProtocol.decode(helloText) as? P2pMessage.Hello
@@ -230,7 +233,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                         conn.setReadTimeout(P2pConnection.TRANSFER_TIMEOUT_MS) // 首个传输请求到达：进入帧密集交换，切短超时
                         val served = serveRequest(conn, msg.uuids)
                         uploaded += served.size
-                        if (served.isNotEmpty()) store.markSynced(served) // 服务确认：对方已取走，清 dirty 防复活
+                        pendingMark += served // 待发起方 Done 到达后统一清
                     }
                     is P2pMessage.FilePush -> {
                         conn.setReadTimeout(P2pConnection.TRANSFER_TIMEOUT_MS) // 同上：推送路径同样进入帧密集交换
@@ -258,6 +261,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                     else -> throw P2pProtocolException("意外的消息 ${msg.t}")
                 }
             }
+            if (pendingMark.isNotEmpty()) store.markSynced(pendingMark)
 
             // 应用本地
             deletedCount = myPlan.toDeleteLocal.size
