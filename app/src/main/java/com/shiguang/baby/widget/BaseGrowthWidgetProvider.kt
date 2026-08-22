@@ -4,7 +4,6 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import com.shiguang.baby.ShiGuangApp
@@ -29,13 +28,6 @@ abstract class BaseGrowthWidgetProvider : AppWidgetProvider() {
         refreshAll(context)
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == WidgetRefreshScheduler.ACTION_REFRESH) {
-            refreshAll(context)
-        }
-    }
-
     override fun onAppWidgetOptionsChanged(
         context: Context,
         appWidgetManager: AppWidgetManager,
@@ -56,14 +48,7 @@ abstract class BaseGrowthWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val app = context.applicationContext as ShiGuangApp
-                val snapshot = WidgetSnapshotBuilder(
-                    loadBabyInfo = app.babyRepository::getBabyInfoOnce,
-                    loadLatestMedia = app.mediaRepository::getLatestMediaItemOnce
-                ).build()
-                val views = WidgetRemoteViewsRenderer(context.applicationContext)
-                    .render(snapshot, variant)
-                AppWidgetManager.getInstance(context).updateAppWidget(ids, views)
+                updateWidgets(context, ids, variant)
             } catch (error: Exception) {
                 Log.e(TAG, "更新${variant.name}成长卡小组件失败", error)
             } finally {
@@ -72,7 +57,18 @@ abstract class BaseGrowthWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    private companion object {
-        const val TAG = "GrowthWidget"
+    companion object {
+        private const val TAG = "GrowthWidget"
+
+        /** 快照重建 + RemoteViews 渲染 + 提交系统。onUpdate 与应用内直刷共用。 */
+        internal suspend fun updateWidgets(context: Context, ids: IntArray, variant: WidgetVariant) {
+            val app = context.applicationContext as ShiGuangApp
+            val snapshot = WidgetSnapshotBuilder(
+                loadBabyInfo = app.babyRepository::getBabyInfoOnce,
+                loadLatestMedia = app.mediaRepository::getLatestMediaItemOnce
+            ).build()
+            val views = WidgetRemoteViewsRenderer(context.applicationContext).render(snapshot, variant)
+            AppWidgetManager.getInstance(context).updateAppWidget(ids, views)
+        }
     }
 }
