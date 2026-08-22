@@ -13,7 +13,7 @@
 
     <application
         android:name=".ShiGuangApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:label="@string/app_name"
         android:icon="@drawable/ic_launcher_shiguang"
         android:roundIcon="@drawable/ic_launcher_shiguang"
