@@ -53,7 +53,7 @@ class MediaRepository(
         return mediaItemDao.getDirty().map { it.toDomain() }
     }
 
-    suspend fun insert(mediaItem: MediaItem): Long {
+    suspend fun insert(mediaItem: MediaItem): Long = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val withIdentity = mediaItem.copy(
             uuid = mediaItem.uuid.ifBlank { UUID.randomUUID().toString() },
@@ -62,7 +62,7 @@ class MediaRepository(
             syncDirty = true,
             contentHash = mediaItem.contentHash ?: computeContentHash(mediaItem.uri)
         )
-        return mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity)).also {
+        mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity)).also {
             onDataChanged()
         }
     }

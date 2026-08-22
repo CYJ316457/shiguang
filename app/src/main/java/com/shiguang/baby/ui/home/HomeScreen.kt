@@ -512,6 +512,7 @@ fun HomeScreen(
                 onDismiss = { viewModel.hideUploadSheet() },
                 onMediaCaptured = { viewModel.addCapturedMedia(it) },
                 onBatchUrisPicked = { uris -> viewModel.importBatch(uris) },
+                onPrepareMedia = viewModel::prepareCapture,
                 onError = { viewModel.showMessage(it) }
             )
             uiState.editingMediaItem?.let { editingItem ->

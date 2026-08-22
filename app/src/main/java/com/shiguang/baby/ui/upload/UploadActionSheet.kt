@@ -35,8 +35,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -68,6 +68,14 @@ fun UploadActionSheet(
     onDismiss: () -> Unit,
     onMediaCaptured: (CapturedMedia) -> Unit,
     onBatchUrisPicked: (List<Uri>) -> Unit,
+    onPrepareMedia: (
+        sourceUri: Uri,
+        defaultMime: String,
+        defaultTakenAt: Long,
+        alreadyInternal: Boolean,
+        durationOverrideMs: Long?,
+        onPrepared: (MediaImportHelper.PrepareResult) -> Unit
+    ) -> Unit,
     onError: (String) -> Unit
 ) {
     // Launcher / remember 必须始终调用，不能放在 if (!show) return 之后，
@@ -82,6 +90,9 @@ fun UploadActionSheet(
     val onErrorState by rememberUpdatedState(onError)
     val onDismissState by rememberUpdatedState(onDismiss)
 
+    val onPrepareMediaState by rememberUpdatedState(onPrepareMedia)
+
+
     fun processMedia(
         sourceUri: Uri,
         defaultMime: String = "image/jpeg",
@@ -89,22 +100,23 @@ fun UploadActionSheet(
         alreadyInternal: Boolean = false,
         durationOverrideMs: Long? = null
     ) {
-        when (
-            val result = MediaImportHelper.prepareFromUri(
-                context = context,
-                sourceUri = sourceUri,
-                defaultMime = defaultMime,
-                defaultTakenAt = defaultTakenAt,
-                alreadyInternal = alreadyInternal,
-                durationOverrideMs = durationOverrideMs
-            )
-        ) {
-            is MediaImportHelper.PrepareResult.Success -> onMediaCapturedState(result.media)
-            is MediaImportHelper.PrepareResult.Failure -> {
-                if (alreadyInternal) {
-                    MediaFileHelper.deleteCaptureUri(context, sourceUri)
+        // 准备工作（复制/解码）由调用方 ViewModel 在 viewModelScope + Dispatchers.IO 执行，
+        // 存活于组合之外；本函数只做薄委托与结果分发。
+        onPrepareMediaState(
+            sourceUri,
+            defaultMime,
+            defaultTakenAt,
+            alreadyInternal,
+            durationOverrideMs
+        ) { result ->
+            when (result) {
+                is MediaImportHelper.PrepareResult.Success -> onMediaCapturedState(result.media)
+                is MediaImportHelper.PrepareResult.Failure -> {
+                    if (alreadyInternal) {
+                        MediaFileHelper.deleteCaptureUri(context, sourceUri)
+                    }
+                    onErrorState(result.message)
                 }
-                onErrorState(result.message)
             }
         }
     }

@@ -412,18 +412,23 @@ class HomeViewModel(
                 val preparedMedia = mutableListOf<CapturedMedia>()
 
                 limited.forEachIndexed { index, uri ->
-                    _uiState.update {
-                        it.copy(importCurrent = index + 1, importTotal = limited.size)
+                    if (index == 0) {
+                        _uiState.update { it.copy(importCurrent = 1, importTotal = limited.size) }
                     }
-                    val prepared = MediaImportHelper.prepareFromUri(
+                    val prepared = withContext(Dispatchers.IO) {
+                        MediaImportHelper.prepareFromUri(
                             context = appContext,
                             sourceUri = uri,
                             defaultMime = "image/jpeg",
                             alreadyInternal = false
-                    )
+                        )
+                    }
                     when (prepared) {
                         is MediaImportHelper.PrepareResult.Success -> preparedMedia += prepared.media
                         is MediaImportHelper.PrepareResult.Failure -> failed++
+                    }
+                    _uiState.update {
+                        it.copy(importCurrent = index + 1, importTotal = limited.size)
                     }
                 }
 
@@ -466,6 +471,46 @@ class HomeViewModel(
                 _uiState.update {
                     it.copy(isImporting = false, importCurrent = 0, importTotal = 0)
                 }
+                importMutex.unlock()
+            }
+        }
+    }
+
+    /**
+     * 单条捕获（拍照/录像/录音）的准备阶段：在 viewModelScope + Dispatchers.IO 执行，
+     * 存活于组合之外；与批量导入共用 importMutex 互斥。结果经 onPrepared 回调
+     * （主线程）交还调用方 UI。
+     */
+    fun prepareCapture(
+        sourceUri: Uri,
+        defaultMime: String = "image/jpeg",
+        defaultTakenAt: Long = System.currentTimeMillis(),
+        alreadyInternal: Boolean = false,
+        durationOverrideMs: Long? = null,
+        onPrepared: (MediaImportHelper.PrepareResult) -> Unit
+    ) {
+        viewModelScope.launch {
+            if (!importMutex.tryLock()) {
+                messageEvent.trySend("正在导入，请稍候")
+                return@launch
+            }
+            try {
+                val prepared = withContext(Dispatchers.IO) {
+                    MediaImportHelper.prepareFromUri(
+                        context = appContext,
+                        sourceUri = sourceUri,
+                        defaultMime = defaultMime,
+                        defaultTakenAt = defaultTakenAt,
+                        alreadyInternal = alreadyInternal,
+                        durationOverrideMs = durationOverrideMs
+                    )
+                }
+                onPrepared(prepared)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onPrepared(MediaImportHelper.PrepareResult.Failure(e.message ?: "导入失败，请重试"))
+            } finally {
                 importMutex.unlock()
             }
         }
