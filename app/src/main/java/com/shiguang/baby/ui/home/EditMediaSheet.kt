@@ -260,6 +260,7 @@ fun EditMediaSheet(
                 ) { Text("取消") }
                 Button(
                     onClick = {
+                        val mediaChanged = draftUri != mediaItem.uri
                         onSave(
                             mediaItem.copy(
                                 uri = draftUri,
@@ -268,6 +269,7 @@ fun EditMediaSheet(
                                 mimeType = draftMimeType,
                                 fileSize = draftFileSize,
                                 durationMs = draftDurationMs,
+                                thumbnailUri = if (mediaChanged) null else mediaItem.thumbnailUri,
                                 note = draftNote.trim(),
                                 timeSource = draftTimeSource
                             )

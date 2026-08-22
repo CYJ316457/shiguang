@@ -33,8 +33,9 @@ fun mediaThumbnailModel(
         .scale(Scale.FILL)
         .precision(Precision.INEXACT)
         .crossfade(false)
-        .memoryCacheKey("${mediaItem.id}_$sizePx")
-        .diskCacheKey("${mediaItem.id}_$sizePx")
+        // 缓存键必须含数据源标识：换媒体后 id 不变而 uri 变，仅以 id 作键会命中旧缓存
+        .memoryCacheKey("${mediaItem.id}_${source}_$sizePx")
+        .diskCacheKey("${mediaItem.id}_${source}_$sizePx")
 
     return if (
         mediaItem.mediaType == MediaType.VIDEO &&
