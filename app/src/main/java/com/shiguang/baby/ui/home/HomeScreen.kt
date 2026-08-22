@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -81,7 +82,7 @@ fun HomeScreen(
     val listState = rememberLazyListState()
 
     // 当日媒体弹窗：点击「更多」格时记录 dayKey，非 null 时弹出
-    var dayDialogKey by remember { mutableStateOf<String?>(null) }
+    var dayDialogKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     val surfaceAlpha by remember {
         derivedStateOf {
