@@ -2,6 +2,7 @@ package com.shiguang.baby.ui.p2p
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +67,25 @@ fun FaceToFaceSyncScreen(
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
+    var showExitConfirm by remember { mutableStateOf(false) }
+    BackHandler(enabled = state.phase == F2FPhase.Syncing && state.conflicts.isEmpty()) { showExitConfirm = true }
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            title = { Text("退出面对面同步？") },
+            text = { Text("同步正在进行，退出将中断本次传输。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExitConfirm = false
+                    viewModel.cancel()
+                    onBack()
+                }) { Text("退出") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirm = false }) { Text("继续同步") }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -74,7 +97,7 @@ fun FaceToFaceSyncScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (state.phase == F2FPhase.Syncing) showExitConfirm = true else onBack() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "返回"
