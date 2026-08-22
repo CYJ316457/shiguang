@@ -124,6 +124,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
             pullList += myPlan.conflicts.mapNotNull { c ->
                 if (c.kind == ConflictKind.MEDIA_CONTENT && choices[c.uuid] == P2pProtocol.KEEP_PEER) c.remoteMedia else null
             }
+            conn.setReadTimeout(P2pConnection.TRANSFER_TIMEOUT_MS)
             ensureSpace(pullList)
             pullFiles(conn, pullList) { downloaded += it }
 
@@ -197,6 +198,8 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                 throw P2pProtocolException("配对码错误")
             }
             onPaired() // 配对验证通过：通知 UI 离开配对码页进入同步；须早于首个进度发射（UI 按 Syncing 阶段过滤进度）
+            // 会话超时推迟到首个文件请求/推送到达再切短：在此之前发起方可能正阻塞在用户冲突裁决，
+            // 与配对码输入同为用户交互窗口，应沿用握手超时（180s）而非帧间超时（30s）。
             _progress.value = P2pProgress.Exchanging
             val mySnapshot = store.buildSnapshot()
             val myDirty = store.dirtyUuids()
@@ -224,11 +227,13 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                 when (val msg = P2pProtocol.decode(text)) {
                     is P2pMessage.ConflictChoice -> Unit // 裁决结果由发起方的拉取/推送/BabyUpdate 体现，本地无需动作
                     is P2pMessage.FileRequest -> {
+                        conn.setReadTimeout(P2pConnection.TRANSFER_TIMEOUT_MS) // 首个传输请求到达：进入帧密集交换，切短超时
                         val served = serveRequest(conn, msg.uuids)
                         uploaded += served.size
                         if (served.isNotEmpty()) store.markSynced(served) // 服务确认：对方已取走，清 dirty 防复活
                     }
                     is P2pMessage.FilePush -> {
+                        conn.setReadTimeout(P2pConnection.TRANSFER_TIMEOUT_MS) // 同上：推送路径同样进入帧密集交换
                         val entry = decodeEntryJson(msg.entryJson)
                         if (entry != null) {
                             if (entry.fileSize > 0 && store.freeBytes() < entry.fileSize) {

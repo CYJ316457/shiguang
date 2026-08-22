@@ -19,6 +19,8 @@ import java.nio.charset.StandardCharsets
 class P2pConnection(
     private val input: InputStream,
     private val output: OutputStream,
+    /** 原始 socket，用于动态调整读超时；管道构造（测试）传 null。 */
+    private val socket: Socket? = null,
     private val onClosed: () -> Unit = {}
 ) {
     private val writeLock = Any()
@@ -46,6 +48,18 @@ class P2pConnection(
             throw P2pProtocolException("期望文本帧，收到类型 ${frame.type}")
         }
         return String(frame.payload, StandardCharsets.UTF_8)
+    }
+
+    /** 配对通过后调短读超时：正常帧间隔远小于此值；超时视为对端失联，解除无限阻塞。 */
+    fun setReadTimeout(ms: Int) {
+        runCatching { socket?.soTimeout = ms }
+    }
+
+    companion object {
+        /** 握手/配对阶段读超时：覆盖用户输入配对码的等待窗口。 */
+        const val HANDSHAKE_TIMEOUT_MS = 180_000
+        /** 会话阶段帧间读超时。 */
+        const val TRANSFER_TIMEOUT_MS = 30_000
     }
 
     fun close() {
@@ -81,7 +95,8 @@ class P2pServer {
     suspend fun accept(): P2pConnection = withContext(Dispatchers.IO) {
         val socket = serverSocket?.accept() ?: throw IOException("服务端未启动")
         socket.tcpNoDelay = true
-        P2pConnection(socket.getInputStream(), socket.getOutputStream()) { runCatching { socket.close() } }
+        socket.soTimeout = P2pConnection.HANDSHAKE_TIMEOUT_MS
+        P2pConnection(socket.getInputStream(), socket.getOutputStream(), socket) { runCatching { socket.close() } }
     }
 
     fun stop() {
@@ -105,6 +120,7 @@ object P2pClient {
                 runCatching { socket.close() }
                 throw e
             }
-            P2pConnection(socket.getInputStream(), socket.getOutputStream()) { runCatching { socket.close() } }
+            socket.soTimeout = P2pConnection.HANDSHAKE_TIMEOUT_MS
+            P2pConnection(socket.getInputStream(), socket.getOutputStream(), socket) { runCatching { socket.close() } }
         }
 }
