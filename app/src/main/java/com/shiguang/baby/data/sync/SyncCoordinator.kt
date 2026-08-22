@@ -230,9 +230,26 @@ class SyncCoordinator(
         val manifestText = pan.downloadText("$REMOTE_LATEST/manifest.json")
         val babyText = pan.downloadText("$REMOTE_LATEST/baby.json")
         val indexText = pan.downloadText("$REMOTE_LATEST/media_index.json")
-        val manifest = manifestText?.let { runCatching { SyncPackageCodec.decodeManifest(it) }.getOrNull() }
-        val baby = babyText?.let { runCatching { SyncPackageCodec.decodeBaby(it) }.getOrNull() }
-        val index = indexText?.let { runCatching { SyncPackageCodec.decodeMediaIndex(it) }.getOrNull() }
+        // 文件缺失 = 首次同步（合法的空远端）；存在但解析失败 = 损坏，必须中止：
+        // 否则空远端会让合并器把全部本地判为 toUpload 并覆盖网盘索引，其他设备条目丢失。
+        val manifest = manifestText?.let {
+            runCatching { SyncPackageCodec.decodeManifest(it) }.getOrElse { e ->
+                throw IllegalStateException("远端 manifest.json 损坏，已中止同步以保护数据", e)
+            }
+        }
+        if (manifest != null && manifest.formatVersion > SYNC_FORMAT_VERSION) {
+            throw IllegalStateException("网盘备份由更新版本的 App 创建，请升级后再同步")
+        }
+        val baby = babyText?.let {
+            runCatching { SyncPackageCodec.decodeBaby(it) }.getOrElse { e ->
+                throw IllegalStateException("远端 baby.json 损坏，已中止同步以保护数据", e)
+            }
+        }
+        val index = indexText?.let {
+            runCatching { SyncPackageCodec.decodeMediaIndex(it) }.getOrElse { e ->
+                throw IllegalStateException("远端 media_index.json 损坏，已中止同步以保护数据", e)
+            }
+        }
         val media = index?.items?.associateBy { it.uuid } ?: emptyMap()
         return RemoteSyncSnapshot(manifest, baby, media)
     }
