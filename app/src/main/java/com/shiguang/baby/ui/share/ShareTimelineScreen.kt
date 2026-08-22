@@ -30,11 +30,13 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +77,11 @@ fun ShareTimelineScreen(
     var babyName by remember { mutableStateOf("我的宝宝") }
     var allMedia by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var birthDate by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    val currentPoster by rememberUpdatedState(posterFile)
+    DisposableEffect(Unit) {
+        onDispose { currentPoster?.delete() }
+    }
 
     LaunchedEffect(Unit) {
         val baby = ShiGuangApp.instance.babyRepository.getBabyInfoOnce()
@@ -119,9 +126,9 @@ fun ShareTimelineScreen(
                         mediaItems = media
                     )
                 )
+                posterFile?.delete() // 回收上一张临时文件
                 posterFile = file
-                previewBitmap?.recycle()
-                previewBitmap = BitmapFactory.decodeFile(file.absolutePath)
+                previewBitmap = decodePreview(file) // 不手动 recycle：组合可能仍引用旧图，交 GC
             } catch (e: Exception) {
                 snackbar.showSnackbar("生成失败：${e.message ?: "未知错误"}")
             } finally {
@@ -213,4 +220,13 @@ fun ShareTimelineScreen(
             }
         }
     }
+}
+
+/** 预览用降采样解码：限高约 4096px，足够屏显且内存可控。 */
+private fun decodePreview(file: File): android.graphics.Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    var sample = 1
+    while (bounds.outHeight / (sample * 2) >= 4096) sample *= 2
+    return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
 }

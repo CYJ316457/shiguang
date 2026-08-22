@@ -153,11 +153,14 @@ object TimelinePosterRenderer {
         y += 140f
 
         items.forEachIndexed { index, item ->
-            if (y > MAX_HEIGHT - 200) return@forEachIndexed
+            val thumb = thumbs[index]
+            if (y > MAX_HEIGHT - 200) {
+                thumb?.recycle()
+                return@forEachIndexed
+            }
 
             val startY = y
             var cursor = y + 28f
-            val thumb = thumbs[index]
             var thumbH = 0
             if (thumb != null) {
                 val tw = contentWidth - 48
