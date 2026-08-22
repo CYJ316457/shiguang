@@ -62,6 +62,9 @@ class MediaRepository(
             syncDirty = true,
             contentHash = mediaItem.contentHash ?: computeContentHash(mediaItem.uri)
         )
+        if (mediaItemDao.getByUuid(withIdentity.uuid) != null) {
+            throw IllegalArgumentException("媒体 uuid 已存在：${withIdentity.uuid}")
+        }
         mediaItemDao.insert(MediaItemEntity.fromDomain(withIdentity)).also {
             onDataChanged()
         }
