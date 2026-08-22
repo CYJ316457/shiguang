@@ -177,7 +177,8 @@ class FaceToFaceSyncViewModel(
 
     private fun connectTo(host: String, port: Int) {
         if (host.isBlank() || port <= 0) return
-        if (_uiState.value.phase == F2FPhase.Syncing) return // 会话进行中不允许再发起
+        // 除初始发现与失败态外的任何相位都意味着已有连接/会话在途，禁止再发起
+        if (_uiState.value.phase !in listOf(F2FPhase.Discovering, F2FPhase.Failed)) return
         viewModelScope.launch {
             _uiState.update { it.copy(phase = F2FPhase.Connecting, errorMessage = null) }
             val conn = try {
