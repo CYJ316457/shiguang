@@ -14,19 +14,26 @@ import java.net.NetworkInterface
  *  热点场景：热点端与客户端分到的均是私有段地址，覆盖。用于页面展示手动连接地址。 */
 object LocalAddresses {
     fun get(): List<String> {
-        val out = mutableListOf<String>()
+        val preferred = mutableListOf<String>()
+        val others = mutableListOf<String>()
         runCatching {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
             for (ni in interfaces) {
                 if (!ni.isUp || ni.isLoopback) continue
+                val name = ni.name.lowercase()
+                // VPN(tun/tap/ppp) 与蜂窝(rmnet)虚拟接口排后：展示给对方的地址应优先真实局域网网卡
+                val deprioritize = name.startsWith("tun") || name.startsWith("tap") ||
+                    name.startsWith("ppp") || name.startsWith("rmnet")
                 for (addr in ni.inetAddresses) {
                     if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
-                        addr.hostAddress?.let { out += it }
+                        addr.hostAddress?.let {
+                            if (deprioritize) others += it else preferred += it
+                        }
                     }
                 }
             }
         }
-        return out.distinct()
+        return (preferred + others).distinct()
     }
 }
 
