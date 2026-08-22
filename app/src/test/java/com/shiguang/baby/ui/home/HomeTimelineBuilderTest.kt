@@ -47,6 +47,16 @@ class HomeTimelineBuilderTest {
         assertEquals(listOf(3L, 2L, 1L), group.mediaItems.map { it.id })
     }
 
+    @Test
+    fun build_placesBirthMarkerAtEndWhenAllRowsBeforeBirth() {
+        val snapshot = HomeTimelineBuilder(ZoneId.of("UTC")).build(
+            listOf(media(2, "2024-01-14T12:00:00Z"), media(1, "2024-01-13T12:00:00Z")),
+            baby("2024-01-15T12:00:00Z")
+        )
+        assertIs<TimelineItem.BirthMarker>(snapshot.timelineItems.last())
+        assertEquals(2L, (snapshot.timelineItems.first() as TimelineItem.Media).mediaItem.id)
+    }
+
     private fun baby(birthDate: String) = BabyInfo(name = "小光", birthDate = instant(birthDate))
 
     private fun media(id: Long, takenAt: String) = MediaItem(

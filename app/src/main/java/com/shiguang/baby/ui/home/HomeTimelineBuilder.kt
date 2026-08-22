@@ -34,7 +34,7 @@ class HomeTimelineBuilder(private val zoneId: ZoneId = ZoneId.systemDefault()) {
         }
 
         val timelineItems = ArrayList<TimelineItem>(buckets.size + 1)
-        var birthMarkerIndex = 0
+        var birthMarkerIndex = -1
         buckets.forEach { (day, items) ->
             val anchor = items.first()
             val deltaDays = ChronoUnit.DAYS.between(
@@ -65,7 +65,7 @@ class HomeTimelineBuilder(private val zoneId: ZoneId = ZoneId.systemDefault()) {
         }
 
         timelineItems.add(
-            birthMarkerIndex.coerceIn(0, timelineItems.size),
+            if (birthMarkerIndex == -1) timelineItems.size else birthMarkerIndex,
             TimelineItem.BirthMarker(
                 birthDate = babyInfo.birthDate,
                 babyName = babyInfo.name
