@@ -178,7 +178,8 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         conn: P2pConnection,
         expectedPairCode: String,
         deviceName: String,
-        deviceId: String
+        deviceId: String,
+        onPaired: () -> Unit = {}
     ): P2pProgress = withContext(Dispatchers.IO) {
         var downloaded = 0
         var uploaded = 0
@@ -195,6 +196,7 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
                 conn.sendText(P2pProtocol.encode(P2pMessage.Err(P2pProtocol.ERR_PAIR_CODE, "配对码错误")))
                 throw P2pProtocolException("配对码错误")
             }
+            onPaired() // 配对验证通过：通知 UI 离开配对码页进入同步；须早于首个进度发射（UI 按 Syncing 阶段过滤进度）
             _progress.value = P2pProgress.Exchanging
             val mySnapshot = store.buildSnapshot()
             val myDirty = store.dirtyUuids()

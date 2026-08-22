@@ -93,7 +93,7 @@ class FaceToFaceSyncViewModel(
         }
     }
 
-    /** 启动服务端监听 + NSD 广播与发现。 */
+    /** 启动服务端监听 + NSD 广播与发现；监听就绪后才启动 accept 循环。 */
     private fun startListening() {
         listenJob = viewModelScope.launch {
             val port = withContext(Dispatchers.IO) {
@@ -105,6 +105,7 @@ class FaceToFaceSyncViewModel(
                 _uiState.update {
                     it.copy(serverPort = port, localAddress = if (ip.isBlank()) "" else "$ip:$port")
                 }
+                startAcceptLoop() // 必须在监听建立后启动，否则 accept 会因未监听立即抛错退出
             } else {
                 _uiState.update {
                     it.copy(errorMessage = "本机服务启动失败，仍可连接对方但不可被发现")
@@ -114,8 +115,11 @@ class FaceToFaceSyncViewModel(
                 _uiState.update { it.copy(devices = devices) }
             }
         }
-        // 服务端 accept 循环：每 accept 到一个连接 → AwaitingAccept；接受后内联跑完 responder 会话，
-        // 会话期间不再 accept（单连接独占，双机互点时后到方连接失败可重试）
+    }
+
+    // 服务端 accept 循环：每 accept 到一个连接 -> AwaitingAccept；接受后内联跑完 responder 会话，
+    // 会话期间不再 accept（单连接独占，双机互点时后到方连接失败可重试）
+    private fun startAcceptLoop() {
         acceptJob = viewModelScope.launch {
             while (isActive) {
                 val conn = try {
@@ -142,13 +146,15 @@ class FaceToFaceSyncViewModel(
                     _uiState.update { it.copy(phase = F2FPhase.Discovering) }
                     continue
                 }
-                // 接受后才生成配对码（肩窥窗口最小化）
+                // 接受后才生成配对码（肩窥窗口最小化）；保持 AwaitingAccept 让配对码持续可见，
+                // 待对方配对验证通过（onPaired）再切入 Syncing
                 val code = generatePairCode()
                 _uiState.update { it.copy(awaitAccepted = true, pairCode = code) }
-                _uiState.update {
-                    it.copy(phase = F2FPhase.Syncing, progress = P2pProgress.Idle, errorMessage = null)
+                val result = engine.runResponder(conn, code, myDeviceName, deviceId) {
+                    _uiState.update {
+                        it.copy(phase = F2FPhase.Syncing, progress = P2pProgress.Idle, errorMessage = null)
+                    }
                 }
-                val result = engine.runResponder(conn, code, myDeviceName, deviceId)
                 applyEngineResult(result, conn)
             }
         }

@@ -264,4 +264,32 @@ class P2pSyncEngineTest {
         assertEquals(200L, iStore.baby?.birthDate)
         assertEquals(200L, rStore.baby?.birthDate)
     }
+
+    @Test
+    fun `配对成功触发onPaired回调`() = runBlocking {
+        val (iConn, rConn) = pipePair()
+        val rEngine = P2pSyncEngine(FakeStore())
+        var paired = 0
+        val rJob = async(Dispatchers.IO) {
+            rEngine.runResponder(rConn, "123456", "R-Device", "r-id") { paired++ }
+        }
+        val iResult = P2pSyncEngine(FakeStore()).runInitiator(iConn, "123456", "I-Device", "i-id") { emptyMap() }
+        val rResult = rJob.await()
+        assertTrue(iResult is P2pProgress.Done && rResult is P2pProgress.Done)
+        assertEquals(1, paired)
+    }
+
+    @Test
+    fun `配对码错误不触发onPaired回调`() = runBlocking {
+        val (iConn, rConn) = pipePair()
+        val rEngine = P2pSyncEngine(FakeStore())
+        var paired = 0
+        val rJob = async(Dispatchers.IO) {
+            rEngine.runResponder(rConn, "123456", "R-Device", "r-id") { paired++ }
+        }
+        val iResult = P2pSyncEngine(FakeStore()).runInitiator(iConn, "999999", "I-Device", "i-id") { emptyMap() }
+        val rResult = rJob.await()
+        assertTrue(iResult is P2pProgress.Failed && rResult is P2pProgress.Failed)
+        assertEquals(0, paired)
+    }
 }
