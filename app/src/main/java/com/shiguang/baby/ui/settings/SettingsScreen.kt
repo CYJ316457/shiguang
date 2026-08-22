@@ -2,6 +2,7 @@ package com.shiguang.baby.ui.settings
 
 import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,10 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.shiguang.baby.R
 import com.shiguang.baby.BuildConfig
 import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import java.text.SimpleDateFormat
@@ -162,7 +165,11 @@ fun SettingsScreen(
                         contentScale = ContentScale.Crop
                     )
                 } else {
-                    Text("👶", style = MaterialTheme.typography.headlineSmall)
+                    Image(
+                        painter = painterResource(R.drawable.ic_illust_birth),
+                        contentDescription = null,
+                        modifier = Modifier.size(80.dp)
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))

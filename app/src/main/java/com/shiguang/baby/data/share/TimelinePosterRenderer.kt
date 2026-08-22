@@ -149,7 +149,7 @@ object TimelinePosterRenderer {
         val birthRect = RectF(SIDE.toFloat(), y, (CANVAS_WIDTH - SIDE).toFloat(), y + 110f)
         canvas.drawRoundRect(birthRect, 24f, 24f, cardBg)
         bodyPaint.color = Color.parseColor("#1C1B1F")
-        canvas.drawText("🎂 出生日 ${dateFmt.format(Date(input.birthDate))}", SIDE + 28f, y + 68f, bodyPaint)
+        canvas.drawText("出生日 ${dateFmt.format(Date(input.birthDate))}", SIDE + 28f, y + 68f, bodyPaint)
         y += 140f
 
         items.forEachIndexed { index, item ->
