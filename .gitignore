@@ -68,3 +68,6 @@ google-services.json
 *.orig
 *~
 .cache/
+
+# 开发笔记（外部工具生成）
+.learnings/
