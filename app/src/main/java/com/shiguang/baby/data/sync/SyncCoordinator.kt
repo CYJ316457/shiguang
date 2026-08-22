@@ -100,17 +100,23 @@ class SyncCoordinator(
             _conflicts.value = plan.conflicts
 
             // 远端删除：删除日志中远端仍存在的条目 → 删远端文件；已两边都没有 → 清日志
-            // 注：这些条目不能进入 downloads（文件已删，下载必 404），见下方 filterNot
+            // 注：计划内条目无论远端删除成败都不得进入 downloads，见下方 filterNot
             var remoteDeleted = 0
-            val deletedUuids = mutableSetOf<String>()
+            val plannedDeleteUuids = mutableSetOf<String>()
+            // 远端删除失败者：本轮发布索引时保留原索引条目，下轮 DeleteLogPlanner 仍见远端存在 → 重试删除，墓碑不被清
+            val failedDeleteEntries = mutableListOf<SyncMediaEntry>()
             deleteLogStore?.let { logStore ->
                 // 已知限制：百度通道不传播墓碑——纯百度多设备场景下，另一台未删除的设备
                 // 下次同步会重新上传该条目（复活）；与局域网通道配合使用时删除持久。
                 val deletePlan = DeleteLogPlanner.plan(logStore.all(), remote.media, local.media)
+                // 计划内条目无论远端删除成败都不下载：成功者远端已消失，失败者留在日志下次重试；
+                // 否则本地已删条目会被重新下载复活。
+                plannedDeleteUuids += deletePlan.toDeleteRemote.map { it.uuid }
                 for (entry in deletePlan.toDeleteRemote) {
                     if (pan.deleteFiles(listOf("$REMOTE_FILES/${entry.file}"))) {
                         remoteDeleted++
-                        deletedUuids += entry.uuid
+                    } else {
+                        failedDeleteEntries += entry
                     }
                 }
                 logStore.clear(deletePlan.toClearLog)
@@ -139,7 +145,7 @@ class SyncCoordinator(
             }
 
             // downloads
-            val downloads = plan.toDownload.filterNot { it.uuid in deletedUuids }
+            val downloads = plan.toDownload.filterNot { it.uuid in plannedDeleteUuids }
             downloads.forEachIndexed { index, entry ->
                 _progress.value = SyncProgress.Downloading(index + 1, downloads.size, entry.uuid.take(8))
                 applyDownloadedMedia(entry)
@@ -157,7 +163,7 @@ class SyncCoordinator(
             val metadataPublished = SyncMerger.canPublishMetadata(plan)
             if (metadataPublished) {
                 _progress.value = SyncProgress.WritingMeta
-                publishRemotePackage(plan, failedUploads)
+                publishRemotePackage(plan, failedUploads, failedDeleteEntries)
                 // 只清真正进入索引的条目；上传失败者保持 dirty 以便下次重试
                 for (uuid in local.media.keys) {
                     if (uuid !in failedUploads) mediaRepository.clearDirty(uuid)
@@ -368,7 +374,11 @@ class SyncCoordinator(
         )
     }
 
-    private suspend fun publishRemotePackage(plan: MergePlan, excludeUuids: Set<String>) {
+    private suspend fun publishRemotePackage(
+        plan: MergePlan,
+        excludeUuids: Set<String>,
+        failedDeletes: List<SyncMediaEntry>
+    ) {
         // rebuild local after downloads
         val local = snapshotBuilder.build()
         // merge map: start remote-equivalent from local truth + keep conflict locals as-is
@@ -379,6 +389,8 @@ class SyncCoordinator(
         for (e in plan.metaLocalWins) merged[e.uuid] = local.media[e.uuid] ?: e
         // 上传失败的条目不得进入索引：索引声称存在而网盘无文件，他端下载必 404
         merged.keys.removeAll(excludeUuids)
+        // 远端删除失败的条目保留在索引中：网盘文件仍在，索引若缺失会导致墓碑被误清、删除永不重试
+        for (e in failedDeletes) merged.putIfAbsent(e.uuid, e)
 
         val index = SyncMediaIndex(SYNC_FORMAT_VERSION, merged.values.sortedByDescending { it.takenAt })
         val baby = plan.babyToUpload ?: local.baby
