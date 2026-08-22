@@ -56,7 +56,6 @@ import java.io.File
 import java.util.Calendar
 
 private enum class ShareRange(val label: String) {
-    RECENT("最近20条"),
     THIS_MONTH("本月"),
     ALL("全部(最多20)")
 }
@@ -70,7 +69,7 @@ fun ShareTimelineScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    var range by remember { mutableStateOf(ShareRange.RECENT) }
+    var range by remember { mutableStateOf(ShareRange.ALL) }
     var loading by remember { mutableStateOf(false) }
     var posterFile by remember { mutableStateOf<File?>(null) }
     var previewBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -95,7 +94,6 @@ fun ShareTimelineScreen(
             .filter { it.mediaType == MediaType.PHOTO || it.mediaType == MediaType.VIDEO }
             .sortedByDescending { it.takenAt }
         return when (range) {
-            ShareRange.RECENT -> sorted.take(20)
             ShareRange.THIS_MONTH -> {
                 val cal = Calendar.getInstance()
                 val year = cal.get(Calendar.YEAR)
