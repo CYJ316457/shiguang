@@ -15,7 +15,7 @@ import java.util.UUID
 @Database(
     entities = [BabyInfoEntity::class, MediaItemEntity::class],
     version = 5,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 
