@@ -122,15 +122,6 @@ fun DayGroupCard(
                 )
                 Spacer(Modifier.height(10.dp))
 
-                // 最多两行四列
-                val rows = visibleItems.chunked(GRID_COLUMNS).toMutableList()
-                if (showMore) {
-                    // 保证最后一行有「更多」占位：用 null 表示 more cell
-                    if (rows.isEmpty()) {
-                        rows.add(emptyList())
-                    }
-                    // 在网格末尾追加 more 标记 —— 用单独渲染逻辑
-                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val cells = buildList {
