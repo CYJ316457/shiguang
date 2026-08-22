@@ -214,6 +214,11 @@ class HomeViewModel(
         }
     }
 
+    /**
+     * 下拉刷新指示器。时间轴数据由 Room Flow 自动推送（仓库增删改均触发 onDataChanged），
+     * 此处刻意不做数据操作，仅维持最短 450ms 指示时长避免闪烁；未来若数据源改为被动拉取，
+     * 应在此触发真实刷新。
+     */
     fun refresh() {
         viewModelScope.launch {
             if (!refreshMutex.tryLock()) return@launch
