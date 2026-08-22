@@ -48,7 +48,9 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
 
         val database = AppDatabase.getInstance(this)
         val requestWidgetRefresh = { WidgetRefreshScheduler.request(this) }
-        val deleteLogStore = DeleteLogStore(java.io.File(filesDir, "sync/delete_log.json"))
+        val deleteLogStore = DeleteLogStore(java.io.File(filesDir, "sync/delete_log.json")) { error ->
+            android.util.Log.e("ShiGuangApp", "删除日志写盘失败，墓碑可能丢失", error)
+        }
         babyRepository = BabyRepository(database.babyInfoDao(), requestWidgetRefresh)
         mediaRepository = MediaRepository(database.mediaItemDao(), this, requestWidgetRefresh, deleteLogStore)
 

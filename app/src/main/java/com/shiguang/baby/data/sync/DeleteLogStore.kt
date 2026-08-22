@@ -5,7 +5,11 @@ import java.io.File
 
 /** 删除日志：uuid -> deletedAtMillis。两条同步通道（局域网、百度网盘）共用。
  *  每个文件只应创建一个实例（实例级锁）。 */
-class DeleteLogStore(private val storeFile: File) {
+class DeleteLogStore(
+    private val storeFile: File,
+    /** 写盘失败回调（保持 JVM 纯净，不用 android.util.Log）。 */
+    private val onError: (Throwable) -> Unit = {}
+) {
 
     fun all(): Map<String, Long> = synchronized(this) {
         if (!storeFile.exists()) return emptyMap()
@@ -46,7 +50,7 @@ class DeleteLogStore(private val storeFile: File) {
                     tmp.delete()
                     storeFile.writeText(DeleteLogCodec.encode(map))
                 }
-            }
+            }.onFailure(onError)
         }
     }
 }
