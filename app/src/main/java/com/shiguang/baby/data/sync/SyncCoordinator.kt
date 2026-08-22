@@ -118,6 +118,7 @@ class SyncCoordinator(
             }
 
             var uploaded = 0
+            val failedUploads = mutableSetOf<String>()
             var downloaded = 0
 
             // uploads
@@ -125,13 +126,15 @@ class SyncCoordinator(
             uploads.forEachIndexed { index, entry ->
                 _progress.value = SyncProgress.Uploading(index + 1, uploads.size, entry.uuid.take(8))
                 val uri = local.localUriByUuid[entry.uuid]
-                if (!uri.isNullOrBlank()) {
-                    val file = resolveLocalFile(uri)
-                    if (file != null && file.exists()) {
-                        val remotePath = "$REMOTE_FILES/${entry.file}"
-                        pan.uploadFile(remotePath, file)
-                        uploaded++
-                    }
+                val file = if (uri.isNullOrBlank()) null else resolveLocalFile(uri)
+                if (file == null || !file.exists()) {
+                    failedUploads += entry.uuid // URI 失效或文件缺失：保持 dirty，下次同步重试
+                    return@forEachIndexed
+                }
+                if (pan.uploadFile("$REMOTE_FILES/${entry.file}", file)) {
+                    uploaded++
+                } else {
+                    failedUploads += entry.uuid
                 }
             }
 
@@ -154,10 +157,10 @@ class SyncCoordinator(
             val metadataPublished = SyncMerger.canPublishMetadata(plan)
             if (metadataPublished) {
                 _progress.value = SyncProgress.WritingMeta
-                publishRemotePackage(plan)
-
+                publishRemotePackage(plan, failedUploads)
+                // 只清真正进入索引的条目；上传失败者保持 dirty 以便下次重试
                 for (uuid in local.media.keys) {
-                    mediaRepository.clearDirty(uuid)
+                    if (uuid !in failedUploads) mediaRepository.clearDirty(uuid)
                 }
             }
 
@@ -365,7 +368,7 @@ class SyncCoordinator(
         )
     }
 
-    private suspend fun publishRemotePackage(plan: MergePlan) {
+    private suspend fun publishRemotePackage(plan: MergePlan, excludeUuids: Set<String>) {
         // rebuild local after downloads
         val local = snapshotBuilder.build()
         // merge map: start remote-equivalent from local truth + keep conflict locals as-is
@@ -374,6 +377,8 @@ class SyncCoordinator(
         // ensure uploaded entries present
         for (e in plan.toUpload) merged[e.uuid] = local.media[e.uuid] ?: e
         for (e in plan.metaLocalWins) merged[e.uuid] = local.media[e.uuid] ?: e
+        // 上传失败的条目不得进入索引：索引声称存在而网盘无文件，他端下载必 404
+        merged.keys.removeAll(excludeUuids)
 
         val index = SyncMediaIndex(SYNC_FORMAT_VERSION, merged.values.sortedByDescending { it.takenAt })
         val baby = plan.babyToUpload ?: local.baby
