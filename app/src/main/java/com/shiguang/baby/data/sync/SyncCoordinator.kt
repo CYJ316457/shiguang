@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 class SyncCoordinator(
@@ -61,6 +63,7 @@ class SyncCoordinator(
     val conflicts: StateFlow<List<SyncConflict>> = _conflicts.asStateFlow()
 
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val resolveMutex = Mutex()
     private val syncLock = Any()
     private var syncJob: Job? = null
 
@@ -190,27 +193,61 @@ class SyncCoordinator(
         return progress
     }
 
+    /** 冲突「保留本地」：上传本地文件后同步改写远端索引条目，使下次合并 hash 一致而收敛。 */
     suspend fun resolveConflictKeepLocal(conflict: SyncConflict) {
-        when (conflict.kind) {
-            com.shiguang.baby.domain.sync.ConflictKind.MEDIA_CONTENT -> {
-                val local = conflict.localMedia ?: return
-                val item = mediaRepository.getByUuid(local.uuid) ?: return
-                val file = resolveLocalFile(item.uri) ?: return
-                pan.uploadFile("$REMOTE_FILES/${local.file}", file)
-                // force local meta on next package publish via dirty
-                mediaRepository.updateSyncMeta(
-                    uuid = local.uuid,
-                    contentHash = local.contentHash,
-                    remoteFsId = item.remoteFsId,
-                    syncDirty = true,
-                    updatedAt = System.currentTimeMillis()
-                )
+        resolveMutex.withLock {
+            synchronized(syncLock) {
+                check(syncJob?.isActive != true) { "同步进行中，请稍后处理冲突" }
             }
-            com.shiguang.baby.domain.sync.ConflictKind.BABY_BIRTH_DATE -> {
-                // keep local: just re-upload on next sync
+            when (conflict.kind) {
+                com.shiguang.baby.domain.sync.ConflictKind.MEDIA_CONTENT -> {
+                    val local = conflict.localMedia ?: return
+                    val item = mediaRepository.getByUuid(local.uuid) ?: return
+                    val file = resolveLocalFile(item.uri) ?: return
+                    if (!pan.uploadFile("$REMOTE_FILES/${local.file}", file)) {
+                        throw IllegalStateException("本地文件上传失败，请稍后重试")
+                    }
+                    // 改写远端索引中该条目为本地方（hash/updatedAt/file 全量替换）
+                    val indexText = pan.downloadText("$REMOTE_LATEST/media_index.json")
+                    val index = if (indexText.isNullOrBlank()) {
+                        SyncMediaIndex(SYNC_FORMAT_VERSION, emptyList())
+                    } else {
+                        SyncPackageCodec.decodeMediaIndex(indexText) // 损坏会抛出，由调用方呈现
+                    }
+                    val patched = index.items.filterNot { it.uuid == local.uuid } + local
+                    if (!pan.uploadText(
+                            "$REMOTE_LATEST/media_index.json",
+                            SyncPackageCodec.encodeMediaIndex(SyncMediaIndex(SYNC_FORMAT_VERSION, patched))
+                        )
+                    ) {
+                        throw IllegalStateException("远端索引写入失败，请稍后重试")
+                    }
+                    mediaRepository.updateSyncMeta(
+                        uuid = local.uuid,
+                        contentHash = local.contentHash,
+                        remoteFsId = item.remoteFsId,
+                        syncDirty = false,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
+                com.shiguang.baby.domain.sync.ConflictKind.BABY_BIRTH_DATE -> {
+                    // 原实现是空操作（永不收敛）；现直接把本地 baby 写上远端
+                    val current = babyRepository.getBabyInfoOnce() ?: return
+                    val syncBaby = SyncBaby(
+                        uuid = current.uuid.ifBlank { conflict.uuid },
+                        name = current.name,
+                        birthDate = current.birthDate,
+                        avatarFile = null,
+                        createdAt = current.createdAt,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    if (!pan.uploadText("$REMOTE_LATEST/baby.json", SyncPackageCodec.encodeBaby(syncBaby))) {
+                        throw IllegalStateException("宝宝信息写入远端失败，请稍后重试")
+                    }
+                }
             }
+            _conflicts.value = _conflicts.value.filterNot { it.uuid == conflict.uuid && it.kind == conflict.kind }
         }
-        _conflicts.value = _conflicts.value.filterNot { it.uuid == conflict.uuid && it.kind == conflict.kind }
     }
 
     suspend fun resolveConflictKeepRemote(conflict: SyncConflict) {
