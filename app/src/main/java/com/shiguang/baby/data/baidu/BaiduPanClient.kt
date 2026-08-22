@@ -14,6 +14,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -37,7 +38,14 @@ class BaiduPanClient(
         val body = ("path=" + enc(path) + "&isdir=1&rtype=1")
             .toRequestBody("application/x-www-form-urlencoded".toMediaType())
         val req = Request.Builder().url(url).post(body).build()
-        http.newCall(req).execute().use { }
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val errno = runCatching { JSONObject(text).optInt("errno", -1) }.getOrDefault(-1)
+            // -8 = 文件或目录已存在，视为幂等成功
+            if (!resp.isSuccessful || (errno != 0 && errno != -8)) {
+                throw IOException("创建网盘目录失败($path): HTTP ${resp.code} errno=$errno")
+            }
+        }
     }
 
     data class RemoteFile(
