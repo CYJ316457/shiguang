@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -24,6 +26,7 @@ class BaiduAuthRepository(
     private val tokenStore: BaiduTokenStore,
     private val http: OkHttpClient = defaultClient()
 ) {
+    private val refreshMutex = Mutex()
     private val _isLoggedIn = MutableStateFlow(tokenStore.isLoggedIn())
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
 
@@ -122,7 +125,14 @@ class BaiduAuthRepository(
             return@withContext current.accessToken
         }
         if (current.refreshToken.isBlank()) throw NeedBaiduLogin()
-        refresh(current.refreshToken)
+        refreshMutex.withLock {
+            // 双检：等锁期间可能已被其他协程刷新完毕
+            val latest = tokenStore.load() ?: throw NeedBaiduLogin()
+            if (System.currentTimeMillis() < latest.expiresAtMs - 30_000L) {
+                return@withContext latest.accessToken
+            }
+            refresh(latest.refreshToken)
+        }
     }
 
     private fun refresh(refreshToken: String): String {
