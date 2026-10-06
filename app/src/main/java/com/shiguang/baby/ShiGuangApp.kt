@@ -15,6 +15,10 @@ import com.shiguang.baby.data.repository.MediaRepository
 import com.shiguang.baby.data.sync.DeleteLogStore
 import com.shiguang.baby.data.sync.SyncCoordinator
 import com.shiguang.baby.widget.WidgetRefreshScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class ShiGuangApp : Application(), ImageLoaderFactory {
 
@@ -70,7 +74,14 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
             this, mediaRepository, babyRepository, deleteLogStore
         )
         p2pSyncEngine = P2pSyncEngine(p2pLocalStore)
+
+        // 回填存量数据的 content_hash（老版本可能为 null，去重依赖该字段）；幂等，逐行跳过已有值
+        applicationScope.launch {
+            runCatching { mediaRepository.ensureContentHashes() }
+        }
     }
+
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
         lateinit var instance: ShiGuangApp

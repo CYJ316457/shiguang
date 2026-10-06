@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.view.MotionEvent
+import android.net.Uri
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.ImageButton
@@ -76,18 +77,24 @@ import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.shiguang.baby.R
 import com.shiguang.baby.ShiGuangApp
+import com.shiguang.baby.data.playback.MotionPhotoDataSource
 import com.shiguang.baby.data.repository.MediaFileHelper
+import com.shiguang.baby.data.repository.MotionPhotoParser
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
 import com.shiguang.baby.ui.components.MediaTypeIcon
 import com.shiguang.baby.ui.theme.Primary
 import com.shiguang.baby.util.ShareHelper
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,6 +141,26 @@ fun MediaPreviewScreen(
     }
 
     val currentItem = items.getOrNull(pagerState.currentPage)
+    // 实况照片补救：导入时若未识别出内嵌视频（旧数据 / 解析失败），打开详情页时重新解析
+    var recheckedMotionIds by remember { mutableStateOf(emptySet<Long>()) }
+    LaunchedEffect(currentItem?.id) {
+        val item = currentItem ?: return@LaunchedEffect
+        if (item.mediaType != MediaType.PHOTO || item.motionVideoOffset != null) return@LaunchedEffect
+        if (item.id in recheckedMotionIds) return@LaunchedEffect
+        recheckedMotionIds = recheckedMotionIds + item.id
+        val parsed = withContext(Dispatchers.IO) {
+            val file = MediaFileHelper.resolveFile(context, Uri.parse(item.uri))
+            if (file != null) runCatching { MotionPhotoParser.parse(file, item.mimeType) }.getOrNull() else null
+        }
+        if (parsed != null) {
+            items = items.map {
+                if (it.id == item.id) it.copy(motionVideoOffset = parsed.offset, motionVideoLength = parsed.length) else it
+            }
+            withContext(Dispatchers.IO) {
+                ShiGuangApp.instance.mediaRepository.updateMotionOffset(item.id, parsed.offset, parsed.length)
+            }
+        }
+    }
     // 仅上下滑；照片放大或全屏时禁用
     val canPageSwipe = photoScale <= 1.05f && items.size > 1 && !isFullscreen
 
@@ -250,16 +277,31 @@ fun MediaPreviewScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             when (item.mediaType) {
-                                MediaType.PHOTO -> ZoomableImage(
-                                    uri = item.uri,
-                                    enabled = isCurrent,
-                                    pageSwipeEnabled = canPageSwipe && isCurrent,
-                                    onScaleChange = { scale ->
-                                        if (isCurrent) photoScale = scale
-                                    },
-                                    onPagePrev = { goRelative(-1) },
-                                    onPageNext = { goRelative(+1) }
-                                )
+                                MediaType.PHOTO -> {
+                                    if (item.motionVideoOffset != null) {
+                                        LivePhotoView(
+                                            uri = item.uri,
+                                            offset = item.motionVideoOffset,
+                                            length = item.motionVideoLength,
+                                            thumbnailUri = item.thumbnailUri,
+                                            enabled = isCurrent,
+                                            pageSwipeEnabled = canPageSwipe && isCurrent,
+                                            onPagePrev = { goRelative(-1) },
+                                            onPageNext = { goRelative(+1) }
+                                        )
+                                    } else {
+                                        ZoomableImage(
+                                            uri = item.uri,
+                                            enabled = isCurrent,
+                                            pageSwipeEnabled = canPageSwipe && isCurrent,
+                                            onScaleChange = { scale ->
+                                                if (isCurrent) photoScale = scale
+                                            },
+                                            onPagePrev = { goRelative(-1) },
+                                            onPageNext = { goRelative(+1) }
+                                        )
+                                    }
+                                }
                                 MediaType.VIDEO, MediaType.AUDIO -> {
                                     if (isCurrent) {
                                         MediaPlayerBox(
@@ -922,4 +964,161 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/**
+ * 实况照片视图：默认显示静帧封面，长按播放内嵌短视频，松手停。
+ * 内嵌 MP4 通过 [MotionPhotoDataSource] 按字节区间从主文件读取，
+ * ExoPlayer 包装在 DefaultDataSource（可处理 content:// URI）之上。
+ */
+@Composable
+private fun LivePhotoView(
+    uri: String,
+    offset: Long,
+    length: Long?,
+    thumbnailUri: String?,
+    enabled: Boolean,
+    pageSwipeEnabled: Boolean,
+    onPagePrev: () -> Unit,
+    onPageNext: () -> Unit
+) {
+    val context = LocalContext.current
+    var isPlaying by remember(uri) { mutableStateOf(false) }
+    val playerRef = remember(uri) { arrayOfNulls<ExoPlayer>(1) }
+
+    fun ensurePlayer() {
+        if (playerRef[0] != null) return
+        val videoLen = length ?: C.LENGTH_UNSET.toLong()
+        val dsFactory = MotionPhotoDataSource.Factory(
+            DefaultDataSource.Factory(context),
+            offset,
+            videoLen
+        )
+        // 优先用 file:// 直接读文件：FileDataSource 支持真随机定位（lseek），
+        // 避免 content:// + DefaultDataSource 对几 MB 偏移做 skip 不可靠导致 ExoPlayer 读不到 MP4。
+        val resolvedFile = MediaFileHelper.resolveFile(context, Uri.parse(uri))
+        val playbackUri = if (resolvedFile != null) Uri.fromFile(resolvedFile) else Uri.parse(uri)
+        playerRef[0] = ExoPlayer.Builder(context)
+            .setMediaSourceFactory(ProgressiveMediaSource.Factory(dsFactory))
+            .build()
+            .apply {
+                setMediaItem(ExoMediaItem.Builder().setUri(playbackUri).build())
+                prepare()
+                volume = 0f
+                repeatMode = Player.REPEAT_MODE_ONE
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        android.util.Log.e("LivePhoto", "playback failed", error)
+                    }
+                })
+            }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(uri, enabled, pageSwipeEnabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    val downTime = System.currentTimeMillis()
+                    var totalX = 0f
+                    var totalY = 0f
+                    var playingStarted = false
+
+                    do {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { change ->
+                            if (change.pressed) {
+                                totalX += change.positionChange().x
+                                totalY += change.positionChange().y
+                            }
+                        }
+
+                        // 长按检测：持续 > 400ms 且位移小
+                        if (!playingStarted &&
+                            System.currentTimeMillis() - downTime > 400 &&
+                            abs(totalX) < 20f && abs(totalY) < 20f
+                        ) {
+                            playingStarted = true
+                            ensurePlayer()
+                            playerRef[0]?.let {
+                                it.seekTo(0)
+                                it.playWhenReady = true
+                            }
+                            isPlaying = true
+                        }
+
+                        // 未播放时大幅垂直滑动 → 翻页
+                        if (!playingStarted &&
+                            abs(totalY) > 90f && abs(totalY) > abs(totalX) * 1.15f
+                        ) {
+                            break
+                        }
+
+                        if (playingStarted) {
+                            event.changes.fastForEach { it.consume() }
+                        }
+                    } while (event.changes.fastAny { it.pressed })
+
+                    if (playingStarted) {
+                        playerRef[0]?.playWhenReady = false
+                        isPlaying = false
+                    } else if (pageSwipeEnabled &&
+                        abs(totalY) > 90f && abs(totalY) > abs(totalX) * 1.15f
+                    ) {
+                        if (totalY < 0) onPageNext() else onPagePrev()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        // 静帧封面（始终在最底层）
+        AsyncImage(
+            model = thumbnailUri ?: uri,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // 视频层（播放时叠加）
+        if (isPlaying && enabled) {
+            val p = playerRef[0]
+            if (p != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            this.player = p
+                        }
+                    },
+                    update = { it.player = p },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // 长按提示
+        if (!isPlaying) {
+            Text(
+                text = "长按查看实况",
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp)
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
+
+    DisposableEffect(uri) {
+        onDispose {
+            playerRef[0]?.release()
+            playerRef[0] = null
+        }
+    }
 }

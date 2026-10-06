@@ -49,6 +49,10 @@ class MediaRepository(
         return mediaItemDao.getByUuid(uuid)?.toDomain()
     }
 
+    suspend fun findByContentHash(hash: String): MediaItem? {
+        return mediaItemDao.getByContentHash(hash)?.toDomain()
+    }
+
     suspend fun getDirty(): List<MediaItem> {
         return mediaItemDao.getDirty().map { it.toDomain() }
     }
@@ -147,6 +151,12 @@ class MediaRepository(
 
     suspend fun clearDirty(uuid: String) {
         mediaItemDao.clearDirty(uuid)
+    }
+
+    /** 回写动态照片内嵌视频区间；派生数据，不改 updated_at/sync_dirty。 */
+    suspend fun updateMotionOffset(id: Long, offset: Long, length: Long?) {
+        mediaItemDao.updateMotionOffset(id, offset, length)
+        onDataChanged()
     }
 
     suspend fun deleteById(id: Long) {

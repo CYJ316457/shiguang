@@ -58,7 +58,9 @@ data class CapturedMedia(
     val fileSize: Long,
     val durationMs: Long?,
     val timeSource: TimeSource,
-    val thumbnailUri: String? = null
+    val thumbnailUri: String? = null,
+    val motionVideoOffset: Long? = null,
+    val motionVideoLength: Long? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

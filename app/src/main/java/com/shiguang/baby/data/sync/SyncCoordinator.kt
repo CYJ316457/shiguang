@@ -334,6 +334,8 @@ class SyncCoordinator(
             timeSource = entry.timeSourceEnum(),
             contentHash = entry.contentHash,
             remoteFsId = existing?.remoteFsId,
+            motionVideoOffset = entry.motionVideoOffset ?: existing?.motionVideoOffset,
+            motionVideoLength = entry.motionVideoLength ?: existing?.motionVideoLength,
             syncDirty = false
         )
         if (existing != null && existing.uri != uri) {
@@ -354,6 +356,8 @@ class SyncCoordinator(
                 durationMs = entry.durationMs ?: existing.durationMs,
                 mimeType = entry.mimeType.ifBlank { existing.mimeType },
                 fileSize = if (entry.fileSize > 0) entry.fileSize else existing.fileSize,
+                motionVideoOffset = entry.motionVideoOffset ?: existing.motionVideoOffset,
+                motionVideoLength = entry.motionVideoLength ?: existing.motionVideoLength,
                 syncDirty = false
             )
         )

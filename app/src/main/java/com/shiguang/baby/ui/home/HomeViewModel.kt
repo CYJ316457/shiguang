@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.shiguang.baby.ShiGuangApp
 import com.shiguang.baby.data.repository.BabyRepository
 import com.shiguang.baby.data.repository.MediaFileHelper
+import com.shiguang.baby.data.repository.MediaImportDeduplicator
 import com.shiguang.baby.data.repository.MediaImportHelper
 import com.shiguang.baby.data.repository.MediaRepository
 import com.shiguang.baby.data.sync.SyncCoordinator
@@ -414,7 +415,11 @@ class HomeViewModel(
                 }
 
                 var failed = 0
+                var duplicates = 0
+                var failureMessage: String? = null
                 val preparedMedia = mutableListOf<CapturedMedia>()
+                val preparedHashes = mutableListOf<String?>()
+                val deduplicator = MediaImportDeduplicator()
 
                 limited.forEachIndexed { index, uri ->
                     if (index == 0) {
@@ -429,8 +434,27 @@ class HomeViewModel(
                         )
                     }
                     when (prepared) {
-                        is MediaImportHelper.PrepareResult.Success -> preparedMedia += prepared.media
-                        is MediaImportHelper.PrepareResult.Failure -> failed++
+                        is MediaImportHelper.PrepareResult.Success -> {
+                            val media = prepared.media
+                            val hash = withContext(Dispatchers.IO) {
+                                mediaRepository.computeContentHash(media.uri)
+                            }
+                            val decision = deduplicator.decide(hash) { h ->
+                                mediaRepository.findByContentHash(h) != null
+                            }
+                            if (decision == MediaImportDeduplicator.Decision.SKIP_DUPLICATE) {
+                                duplicates++
+                                MediaFileHelper.deleteInternalUri(appContext, media.uri)
+                                MediaFileHelper.deleteInternalUri(appContext, media.thumbnailUri)
+                            } else {
+                                preparedMedia += media
+                                preparedHashes += hash
+                            }
+                        }
+                        is MediaImportHelper.PrepareResult.Failure -> {
+                            failed++
+                            if (failureMessage == null) failureMessage = prepared.message
+                        }
                     }
                     _uiState.update {
                         it.copy(importCurrent = index + 1, importTotal = limited.size)
@@ -438,7 +462,7 @@ class HomeViewModel(
                 }
 
                 val success = if (preparedMedia.isEmpty()) 0 else try {
-                    mediaRepository.insertAll(preparedMedia.map { captured ->
+                    mediaRepository.insertAll(preparedMedia.mapIndexed { index, captured ->
                         MediaItem(
                             uri = captured.uri,
                             mediaType = captured.mediaType,
@@ -448,7 +472,10 @@ class HomeViewModel(
                             durationMs = captured.durationMs,
                             thumbnailUri = captured.thumbnailUri,
                             babyId = babyInfo.id,
-                            timeSource = captured.timeSource
+                            timeSource = captured.timeSource,
+                            motionVideoOffset = captured.motionVideoOffset,
+                            motionVideoLength = captured.motionVideoLength,
+                            contentHash = preparedHashes[index]
                         )
                     })
                     preparedMedia.size
@@ -463,9 +490,14 @@ class HomeViewModel(
 
                 val total = limited.size
                 val summary = when {
-                    success == 0 -> "导入失败，请重试"
-                    failed == 0 -> "已导入 $success 项"
-                    else -> "已导入 $success/$total，$failed 项失败"
+                    success == 0 && duplicates > 0 && failed == 0 -> "内容已存在，无需重复导入"
+                    success == 0 -> failureMessage ?: "导入失败，请重试"
+                    failed == 0 && duplicates == 0 -> "已导入 $success 项"
+                    else -> buildString {
+                        append("已导入 $success/$total")
+                        if (duplicates > 0) append("，$duplicates 项重复已跳过")
+                        if (failed > 0) append("，$failed 项失败")
+                    }
                 }
                 messageEvent.trySend(summary)
             } catch (e: CancellationException) {
@@ -522,6 +554,15 @@ class HomeViewModel(
     }
 
     private suspend fun insertCaptured(captured: CapturedMedia, babyId: Long) {
+        val hash = withContext(Dispatchers.IO) {
+            mediaRepository.computeContentHash(captured.uri)
+        }
+        if (hash != null && mediaRepository.findByContentHash(hash) != null) {
+            MediaFileHelper.deleteInternalUri(appContext, captured.uri)
+            MediaFileHelper.deleteInternalUri(appContext, captured.thumbnailUri)
+            messageEvent.trySend("该内容已存在，无需重复导入")
+            return
+        }
         val mediaItem = MediaItem(
             uri = captured.uri,
             mediaType = captured.mediaType,
@@ -531,7 +572,10 @@ class HomeViewModel(
             durationMs = captured.durationMs,
             thumbnailUri = captured.thumbnailUri,
             babyId = babyId,
-            timeSource = captured.timeSource
+            timeSource = captured.timeSource,
+            motionVideoOffset = captured.motionVideoOffset,
+            motionVideoLength = captured.motionVideoLength,
+            contentHash = hash
         )
         mediaRepository.insert(mediaItem)
     }

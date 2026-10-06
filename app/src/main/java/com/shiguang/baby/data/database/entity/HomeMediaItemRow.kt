@@ -18,7 +18,9 @@ data class HomeMediaItemRow(
     @ColumnInfo(name = "thumbnail_uri") val thumbnailUri: String?,
     @ColumnInfo(name = "baby_id") val babyId: Long,
     @ColumnInfo(name = "note") val note: String,
-    @ColumnInfo(name = "time_source") val timeSource: String
+    @ColumnInfo(name = "time_source") val timeSource: String,
+    @ColumnInfo(name = "motion_video_offset") val motionVideoOffset: Long? = null,
+    @ColumnInfo(name = "motion_video_length") val motionVideoLength: Long? = null
 ) {
     fun toDomain(): MediaItem = MediaItem(
         id = id,
@@ -37,6 +39,8 @@ data class HomeMediaItemRow(
         timeSource = runCatching { TimeSource.valueOf(timeSource) }.getOrDefault(TimeSource.NOW),
         contentHash = null,
         remoteFsId = null,
+        motionVideoOffset = motionVideoOffset,
+        motionVideoLength = motionVideoLength,
         syncDirty = false
     )
 }

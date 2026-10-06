@@ -120,6 +120,17 @@ fun MediaCard(
                                 .align(Alignment.TopEnd)
                                 .padding(8.dp)
                         )
+                        // 左上：动态照片角标
+                        if (mediaItem.mediaType == MediaType.PHOTO &&
+                            mediaItem.motionVideoOffset != null
+                        ) {
+                            LivePhotoBadge(
+                                compact = density == TimelineDensity.COMPACT,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                            )
+                        }
                         // 左下：拍摄日期
                         DateChip(
                             text = dateText,
@@ -334,6 +345,24 @@ private fun DurationChip(
                 else MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
             )
             .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun LivePhotoBadge(
+    compact: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = "实况",
+        color = Color.White,
+        style = if (compact) MaterialTheme.typography.labelSmall
+                else MaterialTheme.typography.labelMedium,
+        maxLines = 1,
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(PhotoColor.copy(alpha = 0.92f))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
 

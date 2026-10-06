@@ -37,7 +37,9 @@ class LocalSnapshotBuilder(
                 note = item.note,
                 timeSource = item.timeSource.name,
                 file = fileName,
-                contentHash = item.contentHash
+                contentHash = item.contentHash,
+                motionVideoOffset = item.motionVideoOffset,
+                motionVideoLength = item.motionVideoLength
             )
             uriMap[item.uuid] = item.uri
         }

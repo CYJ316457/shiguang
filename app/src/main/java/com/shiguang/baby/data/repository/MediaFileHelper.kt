@@ -2,10 +2,13 @@ package com.shiguang.baby.data.repository
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
 import com.shiguang.baby.domain.model.MediaType
 import com.shiguang.baby.domain.model.TimeSource
 import java.io.File
@@ -13,6 +16,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * 媒体文件管理 — 将外部 URI 的内容复制到 App 内部存储，
@@ -20,7 +24,7 @@ import java.util.Locale
  */
 object MediaFileHelper {
 
-    const val MAX_PHOTO_BYTES = 20L * 1024 * 1024
+    const val MAX_PHOTO_BYTES = 50L * 1024 * 1024
     const val MAX_VIDEO_BYTES = 500L * 1024 * 1024
     const val MAX_AUDIO_BYTES = 100L * 1024 * 1024
 
@@ -233,6 +237,12 @@ object MediaFileHelper {
         MediaType.AUDIO -> MAX_AUDIO_BYTES
     }
 
+    fun maxBytesLabel(mediaType: MediaType): String = when (mediaType) {
+        MediaType.PHOTO -> "50MB"
+        MediaType.VIDEO -> "500MB"
+        MediaType.AUDIO -> "100MB"
+    }
+
     fun mediaTypeFromMime(mimeType: String): MediaType = when {
         mimeType.startsWith("video") -> MediaType.VIDEO
         mimeType.startsWith("audio") -> MediaType.AUDIO
@@ -241,11 +251,38 @@ object MediaFileHelper {
 
     data class TakenAtResult(val takenAt: Long, val timeSource: TimeSource)
 
+    private const val TAG = "MediaFileHelper"
+
+    /**
+     * 解析媒体拍摄时间，按可靠性递降：
+     * 1) 直接读媒体内容本身（图片 EXIF DateTimeOriginal / 视音频 MediaMetadataRetriever DATE）
+     *    —— 不依赖 picker provider 是否提供列，对 Photo Picker 返回的 URI 同样有效。
+     * 2) MediaStore.DATE_TAKEN（仅对返回 MediaStore URI 的旧选择器有效）
+     * 3) MediaStore.DATE_MODIFIED / 文件 lastModified
+     * 4) 兜底为当前时间（记日志，便于定位“上传时间当拍摄时间”这类问题）
+     */
     fun resolveTakenAt(
         context: Context,
         sourceUri: Uri,
         defaultTakenAt: Long = System.currentTimeMillis()
     ): TakenAtResult {
+        val mime = context.contentResolver.getType(sourceUri).orEmpty()
+            .substringBefore(';').trim().lowercase(Locale.ROOT)
+
+        // 1) 直接从媒体内容本身解析拍摄时间
+        //    合理性检查：某些厂商动态照片的 EXIF OFFSET_TIME 异常，可能解析出未来时间。
+        //    此时跳过 EXIF 来源，继续尝试 MediaStore / 文件时间，避免阻断导入。
+        val fromContent = resolveTakenFromContent(context, sourceUri, mime)
+        if (fromContent != null && fromContent > 0 &&
+            fromContent <= System.currentTimeMillis() + 60_000
+        ) {
+            return TakenAtResult(fromContent, TimeSource.EXIF)
+        }
+        if (fromContent != null && fromContent > 0) {
+            Log.w(TAG, "EXIF/media time is in future ($fromContent), falling through to other sources")
+        }
+
+        // 2) MediaStore 列（对返回 MediaStore URI 的旧选择器有效）
         try {
             context.contentResolver.query(sourceUri, null, null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
@@ -264,14 +301,83 @@ object MediaFileHelper {
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "MediaStore query failed for $sourceUri", e)
         }
 
+        // 3) 文件修改时间（仅对本应用 fileprovider/file URI 有效）
         val file = resolveFile(context, sourceUri)
         if (file != null && file.exists() && file.lastModified() > 0) {
             return TakenAtResult(file.lastModified(), TimeSource.FILE)
         }
+
+        // 4) 兜底：当前时间
+        Log.w(TAG, "No taken time available for $sourceUri, falling back to NOW")
         return TakenAtResult(defaultTakenAt, TimeSource.NOW)
+    }
+
+    private fun resolveTakenFromContent(context: Context, uri: Uri, mime: String): Long? {
+        return when {
+            mime.startsWith("image/") -> readImageTakenAt(context, uri)
+            mime.startsWith("video/") || mime.startsWith("audio/") -> readMediaTakenAt(context, uri)
+            else -> readImageTakenAt(context, uri)
+        }
+    }
+
+    /**
+     * 图片：读 EXIF DateTimeOriginal（退到 DateTime），兼容时区偏移。
+     * 不依赖 provider 提供的列，对 Photo Picker / DocumentsContract URI 同样有效。
+     */
+    private fun readImageTakenAt(context: Context, uri: Uri): Long? {
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val exif = ExifInterface(input)
+                val raw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                    ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
+                    ?: return null
+                val sdf = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.ROOT)
+                val tzRaw = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
+                    ?: exif.getAttribute(ExifInterface.TAG_OFFSET_TIME)
+                if (!tzRaw.isNullOrBlank()) {
+                    try { sdf.timeZone = TimeZone.getTimeZone(tzRaw) } catch (_: Exception) {}
+                }
+                sdf.parse(raw)?.time
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 视频/音频：MediaMetadataRetriever.METADATA_KEY_DATE，格式 yyyyMMddTHHmmss(.SSS)Z（UTC）。
+     */
+    private fun readMediaTakenAt(context: Context, uri: Uri): Long? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val raw = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
+                ?: return null
+            parseMediaDate(raw)
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun parseMediaDate(raw: String): Long? {
+        val patterns = listOf(
+            "yyyyMMdd'T'HHmmss.SSS'Z'",
+            "yyyyMMdd'T'HHmmss'Z'"
+        )
+        for (pattern in patterns) {
+            try {
+                val sdf = SimpleDateFormat(pattern, Locale.ROOT)
+                sdf.timeZone = TimeZone.getTimeZone("UTC")
+                sdf.parse(raw)?.let { return it.time }
+            } catch (_: Exception) {}
+        }
+        return null
     }
 
     fun resolveDurationMs(context: Context, sourceUri: Uri, mediaType: MediaType): Long? {

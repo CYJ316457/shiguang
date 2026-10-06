@@ -14,7 +14,7 @@ import java.util.UUID
 
 @Database(
     entities = [BabyInfoEntity::class, MediaItemEntity::class],
-    version = 5,
+    version = 7,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -155,6 +155,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_media_items_content_hash ON media_items(content_hash)"
+                )
+            }
+        }
+
+        // 动态照片/实况照片：记录内嵌短视频在主文件中的字节区间（null=普通照片）
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE media_items ADD COLUMN motion_video_offset INTEGER"
+                )
+                db.execSQL(
+                    "ALTER TABLE media_items ADD COLUMN motion_video_length INTEGER"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -162,7 +182,10 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "shiguang.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
+                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

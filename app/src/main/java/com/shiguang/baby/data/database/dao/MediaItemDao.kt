@@ -31,7 +31,8 @@ interface MediaItemDao {
     @Query(
         """
         SELECT id, uuid, uri, media_type, taken_at, mime_type, file_size,
-               duration_ms, thumbnail_uri, baby_id, note, time_source
+               duration_ms, thumbnail_uri, baby_id, note, time_source,
+               motion_video_offset, motion_video_length
         FROM media_items
         ORDER BY taken_at DESC, id DESC
         """
@@ -62,6 +63,9 @@ interface MediaItemDao {
     @Query("SELECT * FROM media_items WHERE uuid = :uuid LIMIT 1")
     suspend fun getByUuid(uuid: String): MediaItemEntity?
 
+    @Query("SELECT * FROM media_items WHERE content_hash = :hash LIMIT 1")
+    suspend fun getByContentHash(hash: String): MediaItemEntity?
+
     @Query("SELECT * FROM media_items WHERE sync_dirty = 1")
     suspend fun getDirty(): List<MediaItemEntity>
 
@@ -85,4 +89,15 @@ interface MediaItemDao {
 
     @Query("UPDATE media_items SET sync_dirty = 0 WHERE uuid = :uuid")
     suspend fun clearDirty(uuid: String)
+
+    /** 只回写动态照片内嵌视频区间（由文件内容派生，不触碰 updated_at/sync_dirty）。 */
+    @Query(
+        """
+        UPDATE media_items SET
+            motion_video_offset = :offset,
+            motion_video_length = :length
+        WHERE id = :id
+        """
+    )
+    suspend fun updateMotionOffset(id: Long, offset: Long?, length: Long?)
 }

@@ -88,6 +88,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.exifinterface)
 
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
     // JVM 单测提供真实 org.json（android.jar 只有 stub，会抛 "Stub!"）

@@ -114,6 +114,8 @@ class AndroidP2pLocalStore(
             timeSource = entry.timeSourceEnum(),
             contentHash = entry.contentHash,
             remoteFsId = existing?.remoteFsId,
+            motionVideoOffset = entry.motionVideoOffset,
+            motionVideoLength = entry.motionVideoLength,
             syncDirty = false
         )
         if (existing != null && existing.uri != uri) {
@@ -135,6 +137,8 @@ class AndroidP2pLocalStore(
                 durationMs = entry.durationMs ?: existing.durationMs,
                 mimeType = entry.mimeType.ifBlank { existing.mimeType },
                 fileSize = if (entry.fileSize > 0) entry.fileSize else existing.fileSize,
+                motionVideoOffset = entry.motionVideoOffset ?: existing.motionVideoOffset,
+                motionVideoLength = entry.motionVideoLength ?: existing.motionVideoLength,
                 syncDirty = false
             )
         )

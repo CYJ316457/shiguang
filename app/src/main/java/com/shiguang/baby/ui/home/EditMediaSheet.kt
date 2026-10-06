@@ -98,12 +98,7 @@ fun EditMediaSheet(
         val fileSize = MediaFileHelper.getFileSize(context, sourceUri)
         val max = MediaFileHelper.maxBytesFor(mediaType)
         if (fileSize > max) {
-            val label = when (mediaType) {
-                MediaType.PHOTO -> "20MB"
-                MediaType.VIDEO -> "500MB"
-                MediaType.AUDIO -> "100MB"
-            }
-            onError("文件过大，请选择不超过 $label 的文件")
+            onError("文件过大，请选择不超过 ${MediaFileHelper.maxBytesLabel(mediaType)} 的文件")
             return
         }
         val internalUri = MediaFileHelper.copyToInternalStorage(context, sourceUri, extension)

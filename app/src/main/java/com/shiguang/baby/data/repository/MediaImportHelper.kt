@@ -7,7 +7,7 @@ import com.shiguang.baby.ui.upload.CapturedMedia
 
 /**
  * 统一把 URI 变成可入库的 [CapturedMedia]：
- * 校验大小 → 复制到内部存储（如需）→ 解析拍摄时间/时长。
+ * 校验大小 → 复制到内部存储（如需）→ 解析拍摄时间/时长 → 识别动态照片内嵌视频。
  */
 object MediaImportHelper {
 
@@ -38,12 +38,9 @@ object MediaImportHelper {
 
         val max = MediaFileHelper.maxBytesFor(mediaType)
         if (fileSize > max) {
-            val label = when (mediaType) {
-                MediaType.PHOTO -> "20MB"
-                MediaType.VIDEO -> "500MB"
-                MediaType.AUDIO -> "100MB"
-            }
-            return PrepareResult.Failure("文件过大，请选择不超过 $label 的文件")
+            return PrepareResult.Failure(
+                "文件过大，请选择不超过 ${MediaFileHelper.maxBytesLabel(mediaType)} 的文件"
+            )
         }
 
         val finalUri = if (alreadyInternal) {
@@ -66,6 +63,13 @@ object MediaImportHelper {
         val durationMs = durationOverrideMs
             ?: MediaFileHelper.resolveDurationMs(context, sourceUri, mediaType)
 
+        // 动态照片：解析内嵌短视频的字节区间（仅照片；JPEG/HEIC 由 MotionPhotoParser 内部分派）
+        val motion = if (mediaType == MediaType.PHOTO) {
+            MediaFileHelper.resolveFile(context, finalUri)?.let { file ->
+                runCatching { MotionPhotoParser.parse(file, mimeType) }.getOrNull()
+            }
+        } else null
+
         return PrepareResult.Success(
             CapturedMedia(
                 uri = finalUri.toString(),
@@ -75,7 +79,9 @@ object MediaImportHelper {
                 fileSize = if (fileSize > 0) fileSize else MediaFileHelper.getFileSize(context, finalUri),
                 durationMs = durationMs,
                 timeSource = taken.timeSource,
-                thumbnailUri = MediaThumbnailHelper.create(context, finalUri, mediaType)
+                thumbnailUri = MediaThumbnailHelper.create(context, finalUri, mediaType),
+                motionVideoOffset = motion?.offset,
+                motionVideoLength = motion?.length
             )
         )
     }

@@ -12,7 +12,8 @@ import com.shiguang.baby.domain.model.TimeSource
     indices = [
         Index(value = ["uuid"], unique = true),
         Index(value = ["taken_at"]),
-        Index(value = ["media_type", "taken_at"])
+        Index(value = ["media_type", "taken_at"]),
+        Index(value = ["content_hash"])
     ]
 )
 data class MediaItemEntity(
@@ -64,6 +65,12 @@ data class MediaItemEntity(
     @ColumnInfo(name = "remote_fs_id")
     val remoteFsId: String? = null,
 
+    @ColumnInfo(name = "motion_video_offset")
+    val motionVideoOffset: Long? = null,
+
+    @ColumnInfo(name = "motion_video_length")
+    val motionVideoLength: Long? = null,
+
     @ColumnInfo(name = "sync_dirty")
     val syncDirty: Boolean = true
 ) {
@@ -84,6 +91,8 @@ data class MediaItemEntity(
         timeSource = runCatching { TimeSource.valueOf(timeSource) }.getOrDefault(TimeSource.NOW),
         contentHash = contentHash,
         remoteFsId = remoteFsId,
+        motionVideoOffset = motionVideoOffset,
+        motionVideoLength = motionVideoLength,
         syncDirty = syncDirty
     )
 
@@ -105,6 +114,8 @@ data class MediaItemEntity(
             timeSource = domain.timeSource.name,
             contentHash = domain.contentHash,
             remoteFsId = domain.remoteFsId,
+            motionVideoOffset = domain.motionVideoOffset,
+            motionVideoLength = domain.motionVideoLength,
             syncDirty = domain.syncDirty
         )
     }

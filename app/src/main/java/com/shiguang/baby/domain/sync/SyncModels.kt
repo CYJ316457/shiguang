@@ -38,7 +38,9 @@ data class SyncMediaEntry(
     val note: String = "",
     val timeSource: String = TimeSource.NOW.name,
     val file: String,
-    val contentHash: String? = null
+    val contentHash: String? = null,
+    val motionVideoOffset: Long? = null,
+    val motionVideoLength: Long? = null
 ) {
     fun mediaTypeEnum(): MediaType =
         runCatching { MediaType.valueOf(mediaType) }.getOrDefault(MediaType.PHOTO)

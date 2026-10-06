@@ -74,6 +74,10 @@ object SyncPackageCodec {
                 put("timeSource", item.timeSource)
                 put("file", item.file)
                 put("contentHash", item.contentHash)
+                if (item.motionVideoOffset != null) put("motionVideoOffset", item.motionVideoOffset)
+                else put("motionVideoOffset", JSONObject.NULL)
+                if (item.motionVideoLength != null) put("motionVideoLength", item.motionVideoLength)
+                else put("motionVideoLength", JSONObject.NULL)
             })
         }
         return JSONObject().apply {
@@ -102,7 +106,11 @@ object SyncPackageCodec {
                 timeSource = e.optString("timeSource", "NOW"),
                 file = e.optString("file", ""),
                 contentHash = e.optString("contentHash", null)
-                    .takeIf { !it.isNullOrBlank() && it != "null" }
+                    .takeIf { !it.isNullOrBlank() && it != "null" },
+                motionVideoOffset = if (e.has("motionVideoOffset") && !e.isNull("motionVideoOffset"))
+                    e.optLong("motionVideoOffset") else null,
+                motionVideoLength = if (e.has("motionVideoLength") && !e.isNull("motionVideoLength"))
+                    e.optLong("motionVideoLength") else null
             )
         }
         return SyncMediaIndex(

@@ -17,5 +17,7 @@ data class MediaItem(
     val timeSource: TimeSource = TimeSource.NOW,
     val contentHash: String? = null,
     val remoteFsId: String? = null,
+    val motionVideoOffset: Long? = null,
+    val motionVideoLength: Long? = null,
     val syncDirty: Boolean = true
 )
