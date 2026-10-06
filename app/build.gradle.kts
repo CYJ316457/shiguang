@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.util.concurrent.atomic.AtomicBoolean
 
 plugins {
     alias(libs.plugins.android.application)
@@ -15,6 +16,59 @@ val localProperties = Properties().apply {
 fun prop(key: String, default: String = ""): String =
     (localProperties.getProperty(key) ?: default).replace("\"", "\\\"")
 
+// ---- 版本号自动管理（3 位版本 major.minor.patch，每次打包成功后 patch +1）----
+// version.properties 记录「下一次打包将产出的版本」，打包成功后自动递增 PATCH 与 VERSION_CODE
+val versionPropsFile = rootProject.file("version.properties")
+val versionProps = Properties().apply {
+    if (versionPropsFile.exists()) versionPropsFile.inputStream().use { load(it) }
+}
+val versionMajor = (versionProps.getProperty("VERSION_MAJOR", "1")).toInt()
+val versionMinor = (versionProps.getProperty("VERSION_MINOR", "0")).toInt()
+val versionPatch = (versionProps.getProperty("VERSION_PATCH", "0")).toInt()
+val versionCodeValue = (versionProps.getProperty("VERSION_CODE", "1")).toInt()
+
+// 打包成功后递增；AtomicBoolean 保证单次 Gradle 调用只递增一次
+// （即使同时执行 assembleDebug + assembleRelease + install 也只 +1）
+val bumpGuard = AtomicBoolean(false)
+fun bumpVersion() {
+    if (!bumpGuard.compareAndSet(false, true)) return
+    val fresh = Properties().apply {
+        if (versionPropsFile.exists()) versionPropsFile.inputStream().use { load(it) }
+    }
+    val major = (fresh.getProperty("VERSION_MAJOR", "1")).toInt()
+    val minor = (fresh.getProperty("VERSION_MINOR", "0")).toInt()
+    val patch = (fresh.getProperty("VERSION_PATCH", "0")).toInt()
+    val code = (fresh.getProperty("VERSION_CODE", "1")).toInt()
+    val nextPatch = patch + 1
+    val nextCode = code + 1
+    versionPropsFile.writeText(
+        buildString {
+            appendLine("# 版本号配置文件（由 Gradle 自动维护）")
+            appendLine("# 版本格式：MAJOR.MINOR.PATCH（3 位，如 1.0.0）")
+            appendLine("# 每次打包成功后 PATCH 与 VERSION_CODE 自动 +1；如需重置请手动修改")
+            appendLine("# 本文件记录的是「下一次打包将产出的版本号」")
+            appendLine("VERSION_MAJOR=$major")
+            appendLine("VERSION_MINOR=$minor")
+            appendLine("VERSION_PATCH=$nextPatch")
+            appendLine("VERSION_CODE=$nextCode")
+        }
+    )
+    println("[版本号] 本次打包: ${major}.${minor}.${patch} (versionCode=$code) → 下次打包: ${major}.${minor}.${nextPatch} (versionCode=$nextCode)")
+}
+
+// 在真正的打包任务（assemble / bundle / package / install）成功后触发递增。
+// 排除 AGP 的编译类任务（如 bundleDebugClassesToCompileJar、packageDebugResources、
+// packageDebugResourcesForUnitTest），它们名字虽以 bundle/package 开头但不是打包，
+// 否则跑单测 / 编译也会误触发版本号 +1。
+tasks.matching {
+    val n = it.name
+    val isPackagingFamily = n.startsWith("assemble") || n.startsWith("bundle") ||
+        n.startsWith("package") || n.startsWith("install")
+    isPackagingFamily && "Classes" !in n && "Resources" !in n && "UnitTest" !in n
+}.configureEach {
+    doLast { bumpVersion() }
+}
+
 android {
     namespace = "com.shiguang.baby"
     compileSdk = 36
@@ -23,8 +77,8 @@ android {
         applicationId = "com.shiguang.baby"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = versionCodeValue
+        versionName = "${versionMajor}.${versionMinor}.${versionPatch}"
 
         buildConfigField("String", "BAIDU_APP_KEY", "\"${prop("BAIDU_APP_KEY")}\"")
         buildConfigField("String", "BAIDU_SECRET_KEY", "\"${prop("BAIDU_SECRET_KEY")}\"")
