@@ -227,7 +227,8 @@ fun SettingsScreen(
                             context,
                             { _, year, month, dayOfMonth ->
                                 val newCal = Calendar.getInstance()
-                                newCal.set(year, month, dayOfMonth)
+                                newCal.set(year, month, dayOfMonth, 0, 0, 0)
+                                newCal.set(Calendar.MILLISECOND, 0)
                                 viewModel.updateBirthDate(newCal.timeInMillis)
                                 if (!isOnboarding && uiState.isSaved) {
                                     viewModel.showConfirmDialog()

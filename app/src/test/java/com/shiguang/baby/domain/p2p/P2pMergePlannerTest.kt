@@ -86,7 +86,7 @@ class P2pMergePlannerTest {
     @Test
     fun `出生日期不同进冲突`() {
         val me = snapshot(baby = SyncBaby("b", "小宝", 100L, null, 1L, 1L))
-        val peer = snapshot(baby = SyncBaby("b", "小宝", 200L, null, 1L, 1L))
+        val peer = snapshot(baby = SyncBaby("b", "小宝", 86_400_000L, null, 1L, 1L))
         val plan = P2pMergePlanner.plan(me, peer, emptySet(), emptySet(), emptyMap(), emptyMap(), null, null)
         assertTrue(plan.conflicts.any { it.kind == com.shiguang.baby.domain.sync.ConflictKind.BABY_BIRTH_DATE })
     }

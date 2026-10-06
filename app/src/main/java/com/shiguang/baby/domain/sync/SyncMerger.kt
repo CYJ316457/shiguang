@@ -1,6 +1,8 @@
 package com.shiguang.baby.domain.sync
 
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -53,7 +55,7 @@ object SyncMerger {
             lb != null && rb == null -> babyUpload = lb
             lb == null && rb != null -> babyRemote = rb
             lb != null && rb != null -> {
-                if (lb.birthDate != rb.birthDate) {
+                if (!sameDay(lb.birthDate, rb.birthDate)) {
                     conflicts += SyncConflict(
                         kind = ConflictKind.BABY_BIRTH_DATE,
                         uuid = lb.uuid.ifBlank { rb.uuid },
@@ -83,6 +85,13 @@ object SyncMerger {
     }
 
     fun canPublishMetadata(plan: MergePlan): Boolean = plan.conflicts.isEmpty()
+
+    /** 出生日期只精确到日：同一日历日即使毫秒值不同也不算冲突。 */
+    private fun sameDay(a: Long, b: Long): Boolean {
+        val zone = ZoneId.systemDefault()
+        return Instant.ofEpochMilli(a).atZone(zone).toLocalDate() ==
+            Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
+    }
 
     private fun mediaSummary(e: SyncMediaEntry): String {
         val note = e.note.take(40).ifBlank { "(无备注)" }

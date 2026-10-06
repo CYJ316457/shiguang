@@ -246,7 +246,7 @@ class P2pSyncEngineTest {
     @Test
     fun `出生日期冲突保留本机`() {
         val iBaby = SyncBaby("b", "小宝", 100L, null, 1L, updatedAt = 10L)
-        val rBaby = SyncBaby("b", "小宝", 200L, null, 1L, updatedAt = 20L)
+        val rBaby = SyncBaby("b", "小宝", 86_400_000L, null, 1L, updatedAt = 20L)
         val iStore = FakeStore(baby = iBaby)
         val rStore = FakeStore(baby = rBaby)
         runSession(iStore, rStore) { cs -> mapOf(cs.first().uuid to P2pProtocol.KEEP_LOCAL) }
@@ -257,12 +257,12 @@ class P2pSyncEngineTest {
     @Test
     fun `出生日期冲突保留对方`() {
         val iBaby = SyncBaby("b", "小宝", 100L, null, 1L, updatedAt = 10L)
-        val rBaby = SyncBaby("b", "小宝", 200L, null, 1L, updatedAt = 20L)
+        val rBaby = SyncBaby("b", "小宝", 86_400_000L, null, 1L, updatedAt = 20L)
         val iStore = FakeStore(baby = iBaby)
         val rStore = FakeStore(baby = rBaby)
         runSession(iStore, rStore) { cs -> mapOf(cs.first().uuid to P2pProtocol.KEEP_PEER) }
-        assertEquals(200L, iStore.baby?.birthDate)
-        assertEquals(200L, rStore.baby?.birthDate)
+        assertEquals(86_400_000L, iStore.baby?.birthDate)
+        assertEquals(86_400_000L, rStore.baby?.birthDate)
     }
 
     @Test
