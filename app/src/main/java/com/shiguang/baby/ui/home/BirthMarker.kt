@@ -22,9 +22,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.shiguang.baby.R
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
-import com.shiguang.baby.ui.theme.PrimaryContainer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -42,7 +40,7 @@ fun BirthMarker(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = PrimaryContainer),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -52,7 +50,7 @@ fun BirthMarker(
                     Brush.verticalGradient(
                         listOf(
                             Primary.copy(alpha = 0.10f),
-                            PrimaryContainer
+                            MaterialTheme.colorScheme.primaryContainer
                         )
                     )
                 )
@@ -82,7 +80,7 @@ fun BirthMarker(
             Text(
                 text = "从这里开始记录时光…",
                 style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
         }

@@ -56,7 +56,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shiguang.baby.domain.model.TimelineItem
 import com.shiguang.baby.domain.sync.HomeSyncDialog
 import com.shiguang.baby.ui.components.ShiGuangTopBar
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
 import com.shiguang.baby.ui.upload.UploadActionSheet
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -492,7 +491,7 @@ fun HomeScreen(
                                                             Text(
                                                                 text = "点右上角添加，留下宝宝的第一个瞬间",
                                                                 style = MaterialTheme.typography.bodyMedium,
-                                                                color = OnSurfaceVariant,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                                 textAlign = TextAlign.Center
                                                             )
                                                         }

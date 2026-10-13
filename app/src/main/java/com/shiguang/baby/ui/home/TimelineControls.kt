@@ -32,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
 
 @Composable
@@ -62,7 +61,7 @@ fun MediaTypeFilterBar(
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Primary.copy(alpha = 0.18f),
                         selectedLabelColor = Primary,
-                        labelColor = OnSurfaceVariant
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )
             }
@@ -99,7 +98,7 @@ fun MonthIndexSheet(
                 Text(
                     text = "暂无媒体记录",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp)
                 )
             } else {
@@ -123,7 +122,7 @@ fun MonthIndexSheet(
                             Text(
                                 text = "${entry.count} 项",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = OnSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         HorizontalDivider(
@@ -164,7 +163,7 @@ fun SelectionBottomBar(
             Text(
                 text = "已选 $selectedCount 项",
                 style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Button(
                 onClick = onDelete,
@@ -173,7 +172,7 @@ fun SelectionBottomBar(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError,
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    disabledContentColor = OnSurfaceVariant
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
                 Text(

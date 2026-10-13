@@ -1,6 +1,5 @@
 package com.shiguang.baby.ui.settings
 
-import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +22,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +33,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -40,6 +44,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,7 +59,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.shiguang.baby.R
 import com.shiguang.baby.BuildConfig
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
+import com.shiguang.baby.ui.components.ShiGuangDatePickerDialog
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -71,7 +78,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory())
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
+    var showDatePicker by remember { mutableStateOf(false) }
 
     // 引导页禁止系统返回
     BackHandler(enabled = isOnboarding) { /* block */ }
@@ -93,10 +100,25 @@ fun SettingsScreen(
             title = { Text("确认修改") },
             text = { Text("修改出生日期将重新排列所有内容，是否继续？") },
             confirmButton = {
-                TextButton(onClick = { viewModel.save() }) { Text("确认修改") }
+                TextButton(onClick = { viewModel.confirmBirthDate() }) { Text("确认修改") }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissConfirmDialog() }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showDatePicker) {
+        ShiGuangDatePickerDialog(
+            title = "出生日期",
+            initialDateMillis = uiState.birthDate,
+            onDismiss = { showDatePicker = false },
+            onConfirm = { year, month, dayOfMonth ->
+                showDatePicker = false
+                val newCal = Calendar.getInstance()
+                newCal.set(year, month, dayOfMonth, 0, 0, 0)
+                newCal.set(Calendar.MILLISECOND, 0)
+                viewModel.pickBirthDate(newCal.timeInMillis)
             }
         )
     }
@@ -113,7 +135,7 @@ fun SettingsScreen(
                 navigationIcon = {
                     if (!isOnboarding) {
                         IconButton(onClick = {
-                            if (uiState.isSaved) onNavigateBack() else viewModel.save()
+                            if (uiState.isDirty) viewModel.save() else onNavigateBack()
                         }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -142,7 +164,7 @@ fun SettingsScreen(
                 Text(
                     text = "先设置宝宝信息，开始记录成长时光",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -176,7 +198,7 @@ fun SettingsScreen(
             Text(
                 text = "点击选择头像",
                 style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clickable(onClick = onOpenAvatarPicker)
             )
 
@@ -185,7 +207,7 @@ fun SettingsScreen(
             Text(
                 text = "宝宝姓名",
                 style = MaterialTheme.typography.titleSmall,
-                color = OnSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -205,7 +227,7 @@ fun SettingsScreen(
             Text(
                 text = "出生日期",
                 style = MaterialTheme.typography.titleSmall,
-                color = OnSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -219,26 +241,7 @@ fun SettingsScreen(
                         MaterialTheme.colorScheme.surfaceVariant,
                         RoundedCornerShape(12.dp)
                     )
-                    .clickable {
-                        val cal = Calendar.getInstance().apply {
-                            timeInMillis = uiState.birthDate
-                        }
-                        DatePickerDialog(
-                            context,
-                            { _, year, month, dayOfMonth ->
-                                val newCal = Calendar.getInstance()
-                                newCal.set(year, month, dayOfMonth, 0, 0, 0)
-                                newCal.set(Calendar.MILLISECOND, 0)
-                                viewModel.updateBirthDate(newCal.timeInMillis)
-                                if (!isOnboarding && uiState.isSaved) {
-                                    viewModel.showConfirmDialog()
-                                }
-                            },
-                            cal.get(Calendar.YEAR),
-                            cal.get(Calendar.MONTH),
-                            cal.get(Calendar.DAY_OF_MONTH)
-                        ).show()
-                    }
+                    .clickable { showDatePicker = true }
                     .padding(16.dp)
             ) {
                 Row(
@@ -251,10 +254,11 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = "＞",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = OnSurfaceVariant
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -271,27 +275,45 @@ fun SettingsScreen(
 
             if (!isOnboarding) {
                 Spacer(modifier = Modifier.height(24.dp))
-                Button(
+                OutlinedButton(
                     onClick = onOpenShareTimeline,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.PictureAsPdf,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
                     Text("生成成长长图")
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                Button(
+                OutlinedButton(
                     onClick = onOpenBaiduSync,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.CloudSync,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
                     Text("百度网盘同步")
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                Button(
+                OutlinedButton(
                     onClick = onOpenFaceToFaceSync,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
                     Text("面对面同步")
                 }
                 Spacer(modifier = Modifier.height(32.dp))
@@ -300,7 +322,7 @@ fun SettingsScreen(
                 Text(
                     text = "关于「拾光」",
                     style = MaterialTheme.typography.titleSmall,
-                    color = OnSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -311,7 +333,7 @@ fun SettingsScreen(
                 Text(
                     text = "开源组件：Jetpack Compose、Room、Coil、Media3",
                     style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -342,7 +364,7 @@ private fun AboutRow(title: String, value: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
-            color = OnSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

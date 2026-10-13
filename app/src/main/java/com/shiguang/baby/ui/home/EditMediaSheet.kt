@@ -1,6 +1,5 @@
 package com.shiguang.baby.ui.home
 
-import android.app.DatePickerDialog
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,8 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -43,7 +45,7 @@ import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
 import com.shiguang.baby.domain.model.TimeSource
 import com.shiguang.baby.ui.components.MediaTypeIcon
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
+import com.shiguang.baby.ui.components.ShiGuangDatePickerDialog
 import com.shiguang.baby.ui.theme.Primary
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -70,6 +72,7 @@ fun EditMediaSheet(
     var draftNote by remember(mediaItem.id) { mutableStateOf(mediaItem.note) }
     var draftTimeSource by remember(mediaItem.id) { mutableStateOf(mediaItem.timeSource) }
     val originalUri = remember(mediaItem.id) { mediaItem.uri }
+    var showTakenDatePicker by remember { mutableStateOf(false) }
 
     // 草稿文件所有权：未保存前属本 sheet；取消/被替换时回收，保存后随新 uri 由仓库接管
     fun discardDraft() {
@@ -200,36 +203,13 @@ fun EditMediaSheet(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-            Text(text = "拍摄日期", style = MaterialTheme.typography.titleSmall, color = OnSurfaceVariant)
+            Text(text = "拍摄日期", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(8.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-                    .clickable {
-                        val cal = Calendar.getInstance().apply { timeInMillis = draftTakenAt }
-                        DatePickerDialog(
-                            context,
-                            { _, year, month, dayOfMonth ->
-                                val newCal = Calendar.getInstance().apply {
-                                    timeInMillis = draftTakenAt
-                                    set(Calendar.YEAR, year)
-                                    set(Calendar.MONTH, month)
-                                    set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                                }
-                                val candidate = newCal.timeInMillis
-                                if (candidate > System.currentTimeMillis() + 60_000) {
-                                    onError("拍摄时间不能是未来时间")
-                                } else {
-                                    draftTakenAt = candidate
-                                    draftTimeSource = TimeSource.MANUAL
-                                }
-                            },
-                            cal.get(Calendar.YEAR),
-                            cal.get(Calendar.MONTH),
-                            cal.get(Calendar.DAY_OF_MONTH)
-                        ).show()
-                    }
+                    .clickable { showTakenDatePicker = true }
                     .padding(16.dp)
             ) {
                 Row(
@@ -242,12 +222,41 @@ fun EditMediaSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(text = "＞", style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant)
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
+            if (showTakenDatePicker) {
+                ShiGuangDatePickerDialog(
+                    title = "拍摄日期",
+                    initialDateMillis = draftTakenAt,
+                    onDismiss = { showTakenDatePicker = false },
+                    onConfirm = { year, month, dayOfMonth ->
+                        showTakenDatePicker = false
+                        val newCal = Calendar.getInstance().apply {
+                            timeInMillis = draftTakenAt
+                            set(Calendar.YEAR, year)
+                            set(Calendar.MONTH, month)
+                            set(Calendar.DAY_OF_MONTH, dayOfMonth)
+                        }
+                        val candidate = newCal.timeInMillis
+                        if (candidate > System.currentTimeMillis() + 60_000) {
+                            onError("拍摄时间不能是未来时间")
+                        } else {
+                            draftTakenAt = candidate
+                            draftTimeSource = TimeSource.MANUAL
+                        }
+                    }
+                )
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
-            Text(text = "备注", style = MaterialTheme.typography.titleSmall, color = OnSurfaceVariant)
+            Text(text = "备注", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
                 value = draftNote,

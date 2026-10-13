@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shiguang.baby.domain.sync.SyncConflict
 import com.shiguang.baby.domain.sync.SyncProgress
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,7 +117,7 @@ private fun BaiduSyncBody(
         Text(
             text = "同步照片/视频/音频，以及备注、拍摄时间、宝宝信息",
             style = MaterialTheme.typography.bodyMedium,
-            color = OnSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(16.dp))
@@ -143,13 +142,13 @@ private fun BaiduSyncBody(
             Text(
                 text = statusText,
                 style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = uiState.lastSyncText,
                 style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -217,7 +216,7 @@ private fun ProgressSection(progress: SyncProgress, isBusy: Boolean) {
         is SyncProgress.Uploading -> {
             Text(
                 text = "上传中 " + progress.current + "/" + progress.total,
-                color = OnSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
             val total = progress.total.coerceAtLeast(1)
@@ -229,7 +228,7 @@ private fun ProgressSection(progress: SyncProgress, isBusy: Boolean) {
         is SyncProgress.Downloading -> {
             Text(
                 text = "下载中 " + progress.current + "/" + progress.total,
-                color = OnSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
             val total = progress.total.coerceAtLeast(1)
@@ -248,7 +247,7 @@ private fun ProgressSection(progress: SyncProgress, isBusy: Boolean) {
                     SyncProgress.LoggingIn -> "登录中…"
                     else -> "处理中…"
                 }
-                Text(text = label, color = OnSurfaceVariant)
+                Text(text = label, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         is SyncProgress.Completed -> {
@@ -286,12 +285,12 @@ private fun ConflictCard(
         Text(
             text = conflict.localSummary,
             style = MaterialTheme.typography.bodySmall,
-            color = OnSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
             text = conflict.remoteSummary,
             style = MaterialTheme.typography.bodySmall,
-            color = OnSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(8.dp))
         Row(

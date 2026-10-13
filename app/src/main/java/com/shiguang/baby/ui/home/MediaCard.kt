@@ -36,7 +36,6 @@ import com.shiguang.baby.ui.components.MediaIcon
 import com.shiguang.baby.ui.components.MediaTypeIcon
 import com.shiguang.baby.ui.components.mediaIconRes
 import com.shiguang.baby.ui.theme.AudioColor
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.PhotoColor
 import com.shiguang.baby.ui.theme.VideoColor
 
@@ -271,7 +270,7 @@ fun MediaCard(
                         Text(
                             text = dateText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
@@ -280,7 +279,7 @@ fun MediaCard(
                         Text(
                             text = "时间取自文件属性",
                             style = MaterialTheme.typography.labelSmall,
-                            color = OnSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
@@ -291,7 +290,7 @@ fun MediaCard(
                         Text(
                             text = mediaItem.note,
                             style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = density.noteMaxLines,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -335,7 +334,7 @@ private fun DurationChip(
 ) {
     Text(
         text = text,
-        color = if (onDark) Color.White else OnSurfaceVariant,
+        color = if (onDark) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelSmall,
         maxLines = 1,
         modifier = modifier

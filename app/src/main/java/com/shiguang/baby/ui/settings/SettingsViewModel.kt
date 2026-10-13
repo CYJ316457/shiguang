@@ -16,7 +16,9 @@ data class SettingsUiState(
     val birthDate: Long = System.currentTimeMillis(),
     val avatarUri: String? = null,
     val isSaved: Boolean = false,
+    val isDirty: Boolean = false,
     val showConfirmDialog: Boolean = false,
+    val pendingBirthDate: Long? = null,
     val saveCompleted: Boolean = false,
     val isFirstSetup: Boolean = true
 )
@@ -50,15 +52,41 @@ class SettingsViewModel(
     }
 
     fun updateName(name: String) {
-        _uiState.value = _uiState.value.copy(name = name, saveCompleted = false)
+        _uiState.value = _uiState.value.copy(name = name, saveCompleted = false, isDirty = true)
     }
 
     fun updateBirthDate(date: Long) {
-        _uiState.value = _uiState.value.copy(birthDate = date, saveCompleted = false)
+        _uiState.value = _uiState.value.copy(birthDate = date, saveCompleted = false, isDirty = true)
     }
 
     fun updateAvatarUri(uri: String?) {
-        _uiState.value = _uiState.value.copy(avatarUri = uri, saveCompleted = false)
+        _uiState.value = _uiState.value.copy(avatarUri = uri, saveCompleted = false, isDirty = true)
+    }
+
+    /**
+     * 选择出生日期后入口：
+     * - 尚未保存过（首次设置/引导）→ 直接应用，无需确认
+     * - 已保存过 → 仅暂存到 pendingBirthDate 并弹确认框；
+     *   取消则丢弃，页面恢复显示原日期（不留下"已改未存"的不一致状态）
+     */
+    fun pickBirthDate(date: Long) {
+        val state = _uiState.value
+        if (!state.isSaved) {
+            updateBirthDate(date)
+        } else if (date != state.birthDate) {
+            _uiState.value = state.copy(pendingBirthDate = date, showConfirmDialog = true)
+        }
+    }
+
+    fun confirmBirthDate() {
+        val state = _uiState.value
+        _uiState.value = state.copy(
+            birthDate = state.pendingBirthDate ?: state.birthDate,
+            pendingBirthDate = null,
+            showConfirmDialog = false,
+            saveCompleted = false,
+            isDirty = true
+        )
     }
 
     fun showConfirmDialog() {
@@ -66,7 +94,7 @@ class SettingsViewModel(
     }
 
     fun dismissConfirmDialog() {
-        _uiState.value = _uiState.value.copy(showConfirmDialog = false)
+        _uiState.value = _uiState.value.copy(showConfirmDialog = false, pendingBirthDate = null)
     }
 
     fun consumeSaveCompleted() {
@@ -92,7 +120,9 @@ class SettingsViewModel(
             )
             _uiState.value = state.copy(
                 isSaved = true,
+                isDirty = false,
                 showConfirmDialog = false,
+                pendingBirthDate = null,
                 saveCompleted = true,
                 isFirstSetup = false,
                 name = state.name.ifBlank { "我的宝宝" },

@@ -47,7 +47,6 @@ import com.shiguang.baby.domain.model.TimelineItem
 import com.shiguang.baby.ui.components.ActionIcon
 import com.shiguang.baby.ui.components.ActionIcons
 import com.shiguang.baby.ui.components.MediaTypeIcon
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
 
 private const val GRID_COLUMNS = 4
@@ -118,7 +117,7 @@ fun DayGroupCard(
                 Text(
                     text = "长按可编辑",
                     style = MaterialTheme.typography.labelSmall,
-                    color = OnSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(10.dp))
 

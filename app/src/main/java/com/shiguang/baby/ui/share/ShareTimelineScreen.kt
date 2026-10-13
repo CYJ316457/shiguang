@@ -48,7 +48,6 @@ import com.shiguang.baby.ShiGuangApp
 import com.shiguang.baby.data.share.TimelinePosterRenderer
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
 import com.shiguang.baby.util.ShareHelper
 import kotlinx.coroutines.launch
@@ -158,7 +157,7 @@ fun ShareTimelineScreen(
             Text(
                 text = "选择范围后生成竖长海报，可分享到微信等应用",
                 style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

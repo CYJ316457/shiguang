@@ -28,7 +28,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.shiguang.baby.R
 import com.shiguang.baby.domain.sync.HomeSyncIndicator
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -125,7 +124,7 @@ fun ShiGuangTopBar(
                                 color = if (selectedCount > 0) {
                                     MaterialTheme.colorScheme.error
                                 } else {
-                                    OnSurfaceVariant
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             )
                         }

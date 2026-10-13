@@ -42,9 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.TimelineDensity
 import com.shiguang.baby.domain.usecase.CalculateRelativeTimeUseCase
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
-import com.shiguang.baby.ui.theme.PrimaryContainer
 
 /** 时间轴左栏总宽：左侧圆点槽 + 右侧年龄文案 */
 val TimelineRailWidth = 104.dp
@@ -239,7 +237,7 @@ fun TimelineRailLabel(
                         .size(dotSize)
                         .clip(CircleShape)
                         .background(Primary)
-                        .border(1.5.dp, PrimaryContainer, CircleShape)
+                        .border(1.5.dp, MaterialTheme.colorScheme.primaryContainer, CircleShape)
                 )
             }
         }
@@ -276,7 +274,7 @@ fun SelectionCheckBadge(
             )
             .border(
                 width = 1.5.dp,
-                color = if (selected) Primary else OnSurfaceVariant.copy(alpha = 0.55f),
+                color = if (selected) Primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                 shape = CircleShape
             ),
         contentAlignment = Alignment.Center
@@ -322,7 +320,7 @@ fun TimelineDot(
                         .size(size)
                         .clip(CircleShape)
                         .background(Primary)
-                        .border(1.5.dp, PrimaryContainer, CircleShape)
+                        .border(1.5.dp, MaterialTheme.colorScheme.primaryContainer, CircleShape)
                 )
             }
         }

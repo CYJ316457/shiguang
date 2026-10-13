@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shiguang.baby.data.p2p.P2pProgress
 import com.shiguang.baby.data.p2p.P2pProtocol
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -178,7 +177,7 @@ private fun DiscoveringContent(viewModel: FaceToFaceSyncViewModel, state: FaceTo
     if (state.devices.isEmpty()) {
         Text(
             text = "正在扫描…请确认两台手机都打开了此页面、连着同一个 Wi-Fi",
-            color = OnSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     } else {
         state.devices.forEach { device ->
@@ -192,7 +191,7 @@ private fun DiscoveringContent(viewModel: FaceToFaceSyncViewModel, state: FaceTo
                     Text(
                         text = "${device.host}:${device.port}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = OnSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Button(
@@ -234,7 +233,7 @@ private fun DiscoveringContent(viewModel: FaceToFaceSyncViewModel, state: FaceTo
     Text(
         text = "本机地址：${state.localAddress.ifBlank { "未获取到（未连接 Wi-Fi？）" }}",
         style = MaterialTheme.typography.bodySmall,
-        color = OnSurfaceVariant
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
 
@@ -244,7 +243,7 @@ private fun ConnectingContent() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
-        Text("正在连接…", color = OnSurfaceVariant)
+        Text("正在连接…", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -253,7 +252,7 @@ private fun AwaitingAcceptContent(viewModel: FaceToFaceSyncViewModel, state: Fac
     Spacer(modifier = Modifier.height(24.dp))
     if (!state.awaitAccepted) {
         Text("对方请求同步", style = MaterialTheme.typography.titleMedium)
-        Text("确认后生成配对码", color = OnSurfaceVariant)
+        Text("确认后生成配对码", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row {
             Button(
                 onClick = { viewModel.respondAcceptance(true) },
@@ -278,7 +277,7 @@ private fun AwaitingAcceptContent(viewModel: FaceToFaceSyncViewModel, state: Fac
                 color = MaterialTheme.colorScheme.primary
             )
         }
-        Text("等待对方输入配对码…", color = OnSurfaceVariant)
+        Text("等待对方输入配对码…", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -307,17 +306,17 @@ private fun PairingContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFace
 private fun SyncingContent(state: FaceToFaceUiState) {
     Spacer(modifier = Modifier.height(24.dp))
     when (val p = state.progress) {
-        is P2pProgress.Exchanging -> Text("正在交换数据索引…", color = OnSurfaceVariant)
-        is P2pProgress.Merging -> Text("正在比对…", color = OnSurfaceVariant)
+        is P2pProgress.Exchanging -> Text("正在交换数据索引…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        is P2pProgress.Merging -> Text("正在比对…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         is P2pProgress.Transferring -> {
-            Text("${p.label} ${p.current}/${p.total}", color = OnSurfaceVariant)
+            Text("${p.label} ${p.current}/${p.total}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             LinearProgressIndicator(
                 progress = { if (p.total == 0) 1f else p.current.toFloat() / p.total },
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        is P2pProgress.Conflicting -> Text("等待冲突处理…（剩余 ${p.pending}）", color = OnSurfaceVariant)
-        else -> Text("同步中…", color = OnSurfaceVariant)
+        is P2pProgress.Conflicting -> Text("等待冲突处理…（剩余 ${p.pending}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> Text("同步中…", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -347,7 +346,7 @@ private fun FailedContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFaceU
     Text(
         text = if (cancelled) "已取消" else "同步失败",
         style = MaterialTheme.typography.titleMedium,
-        color = if (cancelled) OnSurfaceVariant else MaterialTheme.colorScheme.error
+        color = if (cancelled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
     )
     Text(
         text = state.errorMessage ?: "未知错误",

@@ -51,7 +51,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.shiguang.baby.data.repository.MediaFileHelper
-import com.shiguang.baby.ui.theme.OnSurfaceVariant
 import com.shiguang.baby.ui.theme.Primary
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,7 +67,11 @@ fun AvatarPickerScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val copied = MediaFileHelper.copyToInternalStorage(context, uri, ".jpg")
+        // 按真实 MIME 推断扩展名，避免 PNG 等内容被存成 .jpg
+        val mimeType = MediaFileHelper.getMimeType(context, uri).ifBlank { "image/jpeg" }
+        val displayName = MediaFileHelper.getDisplayName(context, uri)
+        val extension = MediaFileHelper.getExtension(mimeType, displayName)
+        val copied = MediaFileHelper.copyToInternalStorage(context, uri, extension)
         if (copied != null) {
             selectedUri = copied.toString()
         }
@@ -106,7 +109,7 @@ fun AvatarPickerScreen(
             Text(
                 text = "可爱手绘风格预选，也可以从相册自选",
                 style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(16.dp))
 
