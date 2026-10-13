@@ -14,6 +14,8 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -985,6 +987,7 @@ private fun LivePhotoView(
     val context = LocalContext.current
     var isPlaying by remember(uri) { mutableStateOf(false) }
     val playerRef = remember(uri) { arrayOfNulls<ExoPlayer>(1) }
+    var playError by remember(uri) { mutableStateOf<String?>(null) }
 
     fun ensurePlayer() {
         if (playerRef[0] != null) return
@@ -1005,10 +1008,27 @@ private fun LivePhotoView(
                 setMediaItem(ExoMediaItem.Builder().setUri(playbackUri).build())
                 prepare()
                 volume = 0f
-                repeatMode = Player.REPEAT_MODE_ONE
+                repeatMode = Player.REPEAT_MODE_OFF
                 addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
+                        val msg = error.message ?: error.toString()
+                        playError = msg
+                        android.widget.Toast.makeText(context, "实况播放失败：$msg", android.widget.Toast.LENGTH_LONG).show()
                         android.util.Log.e("LivePhoto", "playback failed", error)
+                    }
+                    override fun onPlaybackStateChanged(state: Int) {
+                        val name = when (state) {
+                            Player.STATE_IDLE -> "IDLE"
+                            Player.STATE_BUFFERING -> "BUFFERING"
+                            Player.STATE_READY -> "READY"
+                            Player.STATE_ENDED -> "ENDED"
+                            else -> "?$state"
+                        }
+                        android.widget.Toast.makeText(context, "实况：$name", android.widget.Toast.LENGTH_SHORT).show()
+                        if (state == Player.STATE_ENDED) {
+                            playerRef[0]?.playWhenReady = false
+                            isPlaying = false
+                        }
                     }
                 })
             }
@@ -1017,59 +1037,34 @@ private fun LivePhotoView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(uri, enabled, pageSwipeEnabled) {
+            .pointerInput(uri, enabled) {
                 if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    val downTime = System.currentTimeMillis()
-                    var totalX = 0f
-                    var totalY = 0f
-                    var playingStarted = false
-
-                    do {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { change ->
-                            if (change.pressed) {
-                                totalX += change.positionChange().x
-                                totalY += change.positionChange().y
-                            }
+                // 长按播放：detectTapGestures 内部用定时器驱动 onLongPress，不依赖 MOVE 事件。
+                // 原 do-while 靠 awaitPointerEvent 推进，手指静止时无 MOVE → 阻塞 → 400ms 超时只在
+                // 松手 UP 事件才检查 → 触发后立刻被松手逻辑重置 → 视频没机会播（真机症状）。
+                detectTapGestures(
+                    onLongPress = {
+                        ensurePlayer()
+                        playerRef[0]?.let {
+                            it.seekTo(0)
+                            it.playWhenReady = true
                         }
-
-                        // 长按检测：持续 > 400ms 且位移小
-                        if (!playingStarted &&
-                            System.currentTimeMillis() - downTime > 400 &&
-                            abs(totalX) < 20f && abs(totalY) < 20f
-                        ) {
-                            playingStarted = true
-                            ensurePlayer()
-                            playerRef[0]?.let {
-                                it.seekTo(0)
-                                it.playWhenReady = true
-                            }
-                            isPlaying = true
-                        }
-
-                        // 未播放时大幅垂直滑动 → 翻页
-                        if (!playingStarted &&
-                            abs(totalY) > 90f && abs(totalY) > abs(totalX) * 1.15f
-                        ) {
-                            break
-                        }
-
-                        if (playingStarted) {
-                            event.changes.fastForEach { it.consume() }
-                        }
-                    } while (event.changes.fastAny { it.pressed })
-
-                    if (playingStarted) {
-                        playerRef[0]?.playWhenReady = false
-                        isPlaying = false
-                    } else if (pageSwipeEnabled &&
-                        abs(totalY) > 90f && abs(totalY) > abs(totalX) * 1.15f
-                    ) {
-                        if (totalY < 0) onPageNext() else onPagePrev()
+                        isPlaying = true
                     }
-                }
+                )
+            }
+            .pointerInput(uri, pageSwipeEnabled) {
+                if (!pageSwipeEnabled) return@pointerInput
+                var totalY = 0f
+                detectVerticalDragGestures(
+                    onVerticalDrag = { _, dragAmount -> totalY += dragAmount },
+                    onDragEnd = {
+                        if (abs(totalY) > 90f) {
+                            if (totalY < 0) onPageNext() else onPagePrev()
+                        }
+                        totalY = 0f
+                    }
+                )
             },
         contentAlignment = Alignment.Center
     ) {
@@ -1087,9 +1082,12 @@ private fun LivePhotoView(
             if (p != null) {
                 AndroidView(
                     factory = { ctx ->
-                        PlayerView(ctx).apply {
+                        // 复用 player_view.xml（surface_type=texture_view）：SurfaceView 在 Compose
+                        // AndroidView 里会打孔穿透，部分真机视频不渲染且盖住底部报错文字。
+                        (android.view.LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView).apply {
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                             this.player = p
                         }
@@ -1100,16 +1098,21 @@ private fun LivePhotoView(
             }
         }
 
-        // 长按提示
-        if (!isPlaying) {
+        // 底部提示：播放失败显示原因（无 logcat 也能定位），否则长按提示
+        val bottomHint = when {
+            playError != null -> "实况播放失败：$playError"
+            !isPlaying -> "长按查看实况"
+            else -> null
+        }
+        if (bottomHint != null) {
             Text(
-                text = "长按查看实况",
+                text = bottomHint,
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 24.dp)
-                    .background(Color.Black.copy(alpha = 0.42f))
+                    .padding(bottom = 24.dp, start = 16.dp, end = 16.dp)
+                    .background(Color.Black.copy(alpha = if (playError != null) 0.6f else 0.42f))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
