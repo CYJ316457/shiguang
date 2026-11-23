@@ -14,6 +14,7 @@ import com.shiguang.baby.domain.model.TimeSource
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
+import java.time.ZoneOffset
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -335,14 +336,28 @@ object MediaFileHelper {
                 val raw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
                     ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
                     ?: return null
-                val sdf = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.ROOT)
                 val tzRaw = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
                     ?: exif.getAttribute(ExifInterface.TAG_OFFSET_TIME)
-                if (!tzRaw.isNullOrBlank()) {
-                    try { sdf.timeZone = TimeZone.getTimeZone(tzRaw) } catch (_: Exception) {}
-                }
-                sdf.parse(raw)?.time
+                parseExifDateTime(raw, tzRaw)
             }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * EXIF 时间解析。OFFSET_TIME 形如 "+08:00" / "-05:00" / "+0800"，
+     * 注意 [TimeZone.getTimeZone] 只认时区 ID，传 "+08:00" 会静默返回 GMT（偏移 0），
+     * 导致东八区下午拍摄的时间被算成次日。必须先经 [ZoneOffset] 转成偏移时区。
+     */
+    internal fun parseExifDateTime(raw: String, offsetRaw: String?): Long? {
+        return try {
+            val sdf = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.ROOT)
+            val offset = offsetRaw?.trim()?.takeIf { it.isNotEmpty() }
+            if (offset != null) {
+                runCatching { sdf.timeZone = TimeZone.getTimeZone(ZoneOffset.of(offset)) }
+            }
+            sdf.parse(raw)?.time
         } catch (_: Exception) {
             null
         }

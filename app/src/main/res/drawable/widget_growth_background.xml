@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#FFFDFC" />
-    <corners android:radius="20dp" />
-    <stroke
-        android:width="1dp"
-        android:color="#FFE0E3" />
-</shape>
+<!-- 兜底背景：毛玻璃位图渲染失败时使用。整体接近透明，只保留极淡的白色蒙层与内描边，
+     避免出现"白底卡片"；真正的底色由运行时生成的壁纸模糊位图提供。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <solid android:color="#24FFFFFF" />
+            <stroke
+                android:width="1dp"
+                android:color="#99FFFFFF" />
+        </shape>
+    </item>
+</layer-list>

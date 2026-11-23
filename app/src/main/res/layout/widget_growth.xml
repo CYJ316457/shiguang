@@ -1,93 +1,119 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_growth_background"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:padding="16dp">
+    android:background="@drawable/widget_growth_background">
 
+    <!-- 毛玻璃底：运行时填入「壁纸高斯模糊 + 蒙层」位图；取不到壁纸时保持 GONE，露出上层静态渐变 -->
     <ImageView
-        android:id="@+id/widget_avatar"
-        android:layout_width="64dp"
-        android:layout_height="64dp"
-        android:contentDescription="@string/widget_avatar_content_description"
-        android:scaleType="centerCrop"
-        android:src="@drawable/avatar_preset_01" />
+        android:id="@+id/widget_glass"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
 
     <LinearLayout
-        android:id="@+id/widget_content"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:id="@+id/widget_body"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="14dp">
 
-        <TextView
-            android:id="@+id/widget_name"
+        <LinearLayout
+            android:id="@+id/widget_header"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#2B2527"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/widget_age"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#4F4548"
-            android:textSize="14sp" />
+            <ImageView
+                android:id="@+id/widget_avatar"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/widget_avatar_content_description"
+                android:scaleType="centerCrop"
+                android:src="@drawable/avatar_preset_01" />
 
-        <TextView
-            android:id="@+id/widget_date"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:textColor="#9B888D"
-            android:textSize="12sp" />
+            <LinearLayout
+                android:id="@+id/widget_content"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/widget_unconfigured_text"
+                <TextView
+                    android:id="@+id/widget_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.01"
+                    android:maxLines="1"
+                    android:textColor="@color/widget_text_primary"
+                    android:textSize="17sp" />
+
+                <TextView
+                    android:id="@+id/widget_age"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/widget_text_secondary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/widget_unconfigured_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/widget_text_hint"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/widget_date"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_text_tertiary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/widget_media_container"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:ellipsize="end"
-            android:maxLines="2"
-            android:textColor="#9B656D"
-            android:textSize="13sp"
-            android:visibility="gone" />
+            android:layout_height="0dp"
+            android:layout_marginTop="10dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_growth_media_background"
+            android:clipToOutline="true">
+
+            <ImageView
+                android:id="@+id/widget_media_image"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/widget_media_content_description"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ic_media_photo" />
+
+            <TextView
+                android:id="@+id/widget_media_empty_text"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:padding="8dp"
+                android:textColor="@color/widget_text_empty"
+                android:textSize="11sp"
+                android:visibility="gone" />
+        </FrameLayout>
     </LinearLayout>
-
-    <FrameLayout
-        android:id="@+id/widget_media_container"
-        android:layout_width="92dp"
-        android:layout_height="78dp"
-        android:layout_marginStart="10dp"
-        android:background="@drawable/widget_growth_media_background"
-        android:clipToOutline="true">
-
-        <ImageView
-            android:id="@+id/widget_media_image"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@string/widget_media_content_description"
-            android:scaleType="centerCrop"
-            android:src="@drawable/ic_media_photo" />
-
-        <TextView
-            android:id="@+id/widget_media_empty_text"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:padding="8dp"
-            android:textColor="#A95764"
-            android:textSize="12sp"
-            android:visibility="gone" />
-    </FrameLayout>
-</LinearLayout>
+</FrameLayout>

@@ -80,8 +80,12 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showDatePicker by remember { mutableStateOf(false) }
 
-    // 引导页禁止系统返回
+    // 引导页禁止系统返回；设置页系统返回与顶栏一致（有改动先保存再退出），
+    // 否则手势返回会静默丢弃编辑内容。
     BackHandler(enabled = isOnboarding) { /* block */ }
+    BackHandler(enabled = !isOnboarding) {
+        if (uiState.isDirty) viewModel.save() else onNavigateBack()
+    }
 
     LaunchedEffect(uiState.saveCompleted, isOnboarding) {
         if (uiState.saveCompleted) {

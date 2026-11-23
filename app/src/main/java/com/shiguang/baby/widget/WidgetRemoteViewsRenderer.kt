@@ -12,6 +12,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.net.Uri
 import android.util.Log
+import android.view.Gravity
 import android.view.View
 import android.widget.RemoteViews
 import com.shiguang.baby.MainActivity
@@ -37,12 +38,64 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
         views.setOnClickPendingIntent(R.id.widget_root, homePendingIntent())
 
         renderAvatar(views, snapshot.avatarUri)
+        val darkGlass = renderGlass(views, variant)
+        applyTextColors(views, darkGlass)
         when (variant) {
             WidgetVariant.FOUR_BY_ONE -> renderCompact(views, snapshot)
             WidgetVariant.TWO_BY_TWO -> renderMediaCard(views, snapshot, showDate = false)
             WidgetVariant.FOUR_BY_TWO -> renderMediaCard(views, snapshot, showDate = true)
         }
+        if (variant == WidgetVariant.TWO_BY_TWO) {
+            // 竖排布局：隐藏媒体后仅剩头部，置中避免顶部悬空
+            views.setInt(
+                R.id.widget_body,
+                "setGravity",
+                if (snapshot.state == WidgetState.UNCONFIGURED) Gravity.CENTER else Gravity.TOP
+            )
+        }
         return views
+    }
+
+    /**
+     * 玻璃底色决定文字配色：深色玻璃配浅色字。不能只看系统深色模式——
+     * 浅色主题下遇到深色壁纸时，玻璃会变深，深色文字就读不清了。
+     */
+    private fun applyTextColors(views: RemoteViews, darkGlass: Boolean) {
+        val palette = if (darkGlass) DARK_TEXT_COLORS else LIGHT_TEXT_COLORS
+        views.setTextColor(R.id.widget_name, palette.primary)
+        views.setTextColor(R.id.widget_age, palette.secondary)
+        views.setTextColor(R.id.widget_date, palette.tertiary)
+        views.setTextColor(R.id.widget_unconfigured_text, palette.hint)
+        views.setTextColor(R.id.widget_media_empty_text, palette.empty)
+    }
+
+    /**
+     * 用壁纸高斯模糊位图充当卡片底；读不到壁纸时退回品牌色模糊渐变。
+     * 返回是否使用了深色玻璃，供文字配色决定深浅。
+     */
+    private fun renderGlass(views: RemoteViews, variant: WidgetVariant): Boolean {
+        val (widthDp, heightDp) = variant.sizeDp
+        val result = runCatching {
+            WidgetGlassBackground(context).render(
+                widthPx = dpToPx(widthDp),
+                heightPx = dpToPx(heightDp),
+                radiusPx = dpToPx(WIDGET_CORNER_DP).toFloat(),
+                preferDark = isSystemDark()
+            )
+        }.getOrNull()
+        if (result == null) {
+            views.setViewVisibility(R.id.widget_glass, View.GONE)
+            return isSystemDark()
+        }
+        views.setImageViewBitmap(R.id.widget_glass, result.bitmap)
+        views.setViewVisibility(R.id.widget_glass, View.VISIBLE)
+        return result.darkGlass
+    }
+
+    private fun isSystemDark(): Boolean {
+        val mode = context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        return mode == android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
 
     private fun renderCompact(views: RemoteViews, snapshot: WidgetSnapshot) {
@@ -263,10 +316,34 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
     private fun dpToPx(dp: Int): Int =
         (dp * context.resources.displayMetrics.density).roundToInt()
 
+    private data class TextPalette(
+        val primary: Int,
+        val secondary: Int,
+        val tertiary: Int,
+        val hint: Int,
+        val empty: Int
+    )
+
     private companion object {
         const val TAG = "GrowthWidget"
         const val AVATAR_SIZE_DP = 64
         const val MEDIA_MAX_PX = 256
+        const val WIDGET_CORNER_DP = 24
+
+        val LIGHT_TEXT_COLORS = TextPalette(
+            primary = 0xFF2B2527.toInt(),
+            secondary = 0xFF4F4548.toInt(),
+            tertiary = 0xFF8E7C81.toInt(),
+            hint = 0xFF9B656D.toInt(),
+            empty = 0xFFA95764.toInt()
+        )
+        val DARK_TEXT_COLORS = TextPalette(
+            primary = 0xFFF7F1F3.toInt(),
+            secondary = 0xFFDCD1D5.toInt(),
+            tertiary = 0xFFB3A5AB.toInt(),
+            hint = 0xFFF0B0BA.toInt(),
+            empty = 0xFFF2B9C2.toInt()
+        )
         val PAINT = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     }
 }

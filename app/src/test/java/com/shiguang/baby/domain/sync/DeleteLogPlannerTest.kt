@@ -47,4 +47,61 @@ class DeleteLogPlannerTest {
         val plan = DeleteLogPlanner.plan(emptyMap(), mapOf("a" to entry("a")), emptyMap())
         assertTrue(plan.toDeleteRemote.isEmpty() && plan.toClearLog.isEmpty())
     }
+
+    // ---------- planExpired：墓碑过期清理 ----------
+
+    @Test
+    fun `过期且远端已无该条目才清理墓碑`() {
+        val expired = DeleteLogPlanner.planExpired(
+            deleteLog = mapOf("gone" to 1L),
+            cutoff = 100L,
+            remotePresent = { false },
+            localUuids = emptySet()
+        )
+        assertEquals(listOf("gone"), expired)
+    }
+
+    @Test
+    fun `过期但远端仍有该条目时保留墓碑防止复活`() {
+        val expired = DeleteLogPlanner.planExpired(
+            deleteLog = mapOf("still-there" to 1L),
+            cutoff = 100L,
+            remotePresent = { true },
+            localUuids = emptySet()
+        )
+        assertTrue(expired.isEmpty())
+    }
+
+    @Test
+    fun `远端状态未知时保留墓碑`() {
+        val expired = DeleteLogPlanner.planExpired(
+            deleteLog = mapOf("unknown" to 1L),
+            cutoff = 100L,
+            remotePresent = { null },
+            localUuids = emptySet()
+        )
+        assertTrue(expired.isEmpty())
+    }
+
+    @Test
+    fun `未过期的墓碑一律保留`() {
+        val expired = DeleteLogPlanner.planExpired(
+            deleteLog = mapOf("fresh" to 500L),
+            cutoff = 100L,
+            remotePresent = { false },
+            localUuids = emptySet()
+        )
+        assertTrue(expired.isEmpty())
+    }
+
+    @Test
+    fun `本地已恢复同名条目时清理墓碑`() {
+        val expired = DeleteLogPlanner.planExpired(
+            deleteLog = mapOf("restored" to 1L),
+            cutoff = 100L,
+            remotePresent = { true },
+            localUuids = setOf("restored")
+        )
+        assertEquals(listOf("restored"), expired)
+    }
 }

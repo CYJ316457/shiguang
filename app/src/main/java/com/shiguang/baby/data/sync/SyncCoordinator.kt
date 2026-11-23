@@ -120,7 +120,19 @@ class SyncCoordinator(
                     }
                 }
                 logStore.clear(deletePlan.toClearLog)
-                deleteLogStore.purgeOlderThan(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
+                // 墓碑过期清理只针对「删除已完成」的条目：远端已无该 uuid（本轮已删成功）
+                // 或本地恢复同名条目。远端仍存在（删除失败/其他设备重新上传）的墓碑必须保留，
+                // 否则超过 TTL 后墓碑先消失，另一台设备下次同步会把已删媒体当新增传回来。
+                val failedDeleteUuids = failedDeleteEntries.mapTo(mutableSetOf()) { it.uuid }
+                val expired = DeleteLogPlanner.planExpired(
+                    deleteLog = logStore.all(),
+                    cutoff = System.currentTimeMillis() - TOMBSTONE_TTL_MS,
+                    remotePresent = { uuid ->
+                        uuid in remote.media && (uuid !in plannedDeleteUuids || uuid in failedDeleteUuids)
+                    },
+                    localUuids = local.media.keys
+                )
+                logStore.clear(expired)
             }
 
             var uploaded = 0
@@ -420,5 +432,10 @@ class SyncCoordinator(
         } catch (_: Exception) {
             null
         }
+    }
+
+    private companion object {
+        /** 墓碑保留期：过期后仍需确认远端无该条目才可清理，避免超期未同步导致删后复活。 */
+        const val TOMBSTONE_TTL_MS = 30L * 24 * 3600 * 1000
     }
 }

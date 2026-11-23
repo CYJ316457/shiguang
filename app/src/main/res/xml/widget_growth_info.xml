@@ -4,6 +4,7 @@
     android:initialLayout="@layout/widget_growth"
     android:minHeight="110dp"
     android:minWidth="250dp"
+    android:previewImage="@drawable/widget_preview_4x2"
     android:resizeMode="none"
     android:targetCellHeight="2"
     android:targetCellWidth="4"
