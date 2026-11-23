@@ -18,6 +18,7 @@ import android.widget.RemoteViews
 import com.shiguang.baby.MainActivity
 import com.shiguang.baby.R
 import com.shiguang.baby.data.repository.MediaFileHelper
+import com.shiguang.baby.data.repository.MediaThumbnailHelper
 import com.shiguang.baby.domain.model.MediaType
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -28,6 +29,9 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
         snapshot: WidgetSnapshot,
         variant: WidgetVariant = WidgetVariant.FOUR_BY_TWO
     ): RemoteViews {
+        if (variant == WidgetVariant.TWO_BY_TWO_PHOTO) {
+            return renderPhotoOnly(snapshot, variant)
+        }
         val views = RemoteViews(context.packageName, variant.layoutResId)
         views.setTextViewText(R.id.widget_name, snapshot.babyName)
         views.setTextViewText(R.id.widget_age, snapshot.relativeAge)
@@ -44,6 +48,7 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
             WidgetVariant.FOUR_BY_ONE -> renderCompact(views, snapshot)
             WidgetVariant.TWO_BY_TWO -> renderMediaCard(views, snapshot, showDate = false)
             WidgetVariant.FOUR_BY_TWO -> renderMediaCard(views, snapshot, showDate = true)
+            WidgetVariant.TWO_BY_TWO_PHOTO -> Unit
         }
         if (variant == WidgetVariant.TWO_BY_TWO) {
             // 竖排布局：隐藏媒体后仅剩头部，置中避免顶部悬空
@@ -54,6 +59,45 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
             )
         }
         return views
+    }
+
+    private fun renderPhotoOnly(snapshot: WidgetSnapshot, variant: WidgetVariant): RemoteViews {
+        val views = RemoteViews(context.packageName, variant.layoutResId)
+        views.setOnClickPendingIntent(R.id.widget_root, homePendingIntent())
+        val bitmap = snapshot.latestMedia
+            ?.takeIf { snapshot.state == WidgetState.CONFIGURED }
+            ?.let(::loadPhotoOnlyBitmap)
+        if (bitmap != null) {
+            views.setImageViewBitmap(R.id.widget_photo_image, bitmap)
+            views.setViewVisibility(R.id.widget_photo_image, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_photo_placeholder, View.GONE)
+        } else {
+            views.setViewVisibility(R.id.widget_photo_image, View.GONE)
+            views.setViewVisibility(R.id.widget_photo_placeholder, View.VISIBLE)
+        }
+        return views
+    }
+
+    private fun loadPhotoOnlyBitmap(media: WidgetLatestMedia): Bitmap? {
+        val thumbnail = media.thumbnailUri
+            ?.takeIf { it.isNotBlank() }
+            ?.let { loadUriBitmap(it, PHOTO_ONLY_MAX_PX) }
+        if (thumbnail != null) return thumbnail
+        return when (media.mediaType) {
+            MediaType.PHOTO -> loadUriBitmap(media.uri, PHOTO_ONLY_MAX_PX)
+            MediaType.VIDEO -> extractVideoFrame(media.uri)
+            MediaType.AUDIO -> null
+        }
+    }
+
+    private fun extractVideoFrame(uriString: String): Bitmap? {
+        return try {
+            val uri = MediaFileHelper.readableUri(context, uriString)
+            MediaThumbnailHelper.createVideoFrame(context, uri, PHOTO_ONLY_MAX_PX)
+        } catch (error: Exception) {
+            Log.w(TAG, "读取小组件视频首帧失败", error)
+            null
+        }
     }
 
     /**
@@ -266,7 +310,19 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
             inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSizePx)
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        return decode(options)
+        val bitmap = decode(options) ?: return null
+        return scaleDownToFit(bitmap, maxSizePx)
+    }
+
+    private fun scaleDownToFit(bitmap: Bitmap, maxSizePx: Int): Bitmap {
+        val longestEdge = max(bitmap.width, bitmap.height)
+        if (longestEdge <= maxSizePx) return bitmap
+        val ratio = maxSizePx.toFloat() / longestEdge
+        val width = (bitmap.width * ratio).roundToInt().coerceAtLeast(1)
+        val height = (bitmap.height * ratio).roundToInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, width, height, true).also {
+            if (it !== bitmap) bitmap.recycle()
+        }
     }
 
     private fun sampleSize(width: Int, height: Int, maxSizePx: Int): Int {
@@ -328,6 +384,7 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
         const val TAG = "GrowthWidget"
         const val AVATAR_SIZE_DP = 64
         const val MEDIA_MAX_PX = 256
+        const val PHOTO_ONLY_MAX_PX = 448
         const val WIDGET_CORNER_DP = 24
 
         val LIGHT_TEXT_COLORS = TextPalette(

@@ -8,7 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/** 应用内直刷三个小组件。原实现经 exported receiver 的自定义 action 广播，
+/** 应用内直刷四个小组件。原实现经 exported receiver 的自定义 action 广播，
  *  任意应用可显式触发；改为进程内直调后广播通道整体移除。 */
 object GrowthWidgetRefresher {
 
@@ -21,7 +21,8 @@ object GrowthWidgetRefresher {
             listOf(
                 GrowthWidgetProvider::class.java to WidgetVariant.FOUR_BY_TWO,
                 GrowthWidgetCompactProvider::class.java to WidgetVariant.FOUR_BY_ONE,
-                GrowthWidgetSquareProvider::class.java to WidgetVariant.TWO_BY_TWO
+                GrowthWidgetSquareProvider::class.java to WidgetVariant.TWO_BY_TWO,
+                GrowthWidgetPhotoProvider::class.java to WidgetVariant.TWO_BY_TWO_PHOTO
             ).forEach { (cls, variant) ->
                 runCatching {
                     val ids = manager.getAppWidgetIds(ComponentName(appContext, cls))

@@ -513,7 +513,7 @@ Modifier.animateItemPlacement()
 
 ## 8. 桌面成长小组件（毛玻璃）
 
-三个规格共享 iOS 风格毛玻璃卡片：24dp 圆角、半透明白→暖粉对角渐变、1dp 顶部受光高光带、1dp 内描边。
+成长卡规格共享 iOS 风格毛玻璃卡片：24dp 圆角、半透明白→暖粉对角渐变、1dp 顶部受光高光带、1dp 内描边。
 `RemoteViews` 不支持真实背景模糊，故用「高不透明度渐变 + 高光 + 描边」模拟深度感；不透明度需在
 「透出壁纸」与「任意壁纸下文字可读」之间取平衡，浅色底约 78%–67% 不透明。
 
@@ -524,9 +524,14 @@ Modifier.animateItemPlacement()
 | 4×2 | 300 × 208dp | 竖排：头部（头像 + 姓名/年龄 + 右侧日期）→ 大图 | 头像 48 · 内边距 14 |
 | 4×1 | 300 × 82dp | 横排：头像 + 姓名/年龄 | 头像 42 · 内边距 12 |
 | 2×2 | 143 × 188dp | 竖排：头部（头像 + 姓名/年龄）→ 大图 | 头像 44 · 内边距 12 |
+| 2×2 纯图 | 143 × 188dp | 整块最近照片 / 视频首帧，无头像与文字 | 无内边距 · 24dp 圆角 |
 
 媒体区统一 `18dp` 圆角、`clipToOutline`，照片 `centerCrop`；视频/音频显示对应贴纸图标；
 无媒体显示「记录第一个瞬间」；未配置时隐藏媒体与年龄，显示引导文案，2×2 垂直居中。
+
+2×2「拾光瞬间」不套毛玻璃底与任何文案层，图片全幅 `centerCrop`，仅保留 1dp 半透明内描边；
+空数据 / 未配置时显示品牌粉渐变与居中的照片贴纸。视频优先读取导入时生成的缩略图，
+缩略图缺失或读取失败时用 `MediaMetadataRetriever` 现场提取首帧。
 
 ### 8.2 硬约束：2×2 只能竖排
 
@@ -541,5 +546,5 @@ primary / secondary / tertiary / hint / empty。夜版为浅色文字配深色�
 
 ### 8.4 选择器预览
 
-三个 `appwidget-provider` 均配置 `android:previewImage`（`drawable-nodpi/widget_preview_{4x2,4x1,2x2}.png`）。
+全部 `appwidget-provider` 均配置 `android:previewImage`（`drawable-nodpi/widget_preview_{4x2,4x1,2x2,photo_2x2}.png`）。
 仅配 `previewLayout` 会让占位贴纸被拉伸成整块媒体区，必须用预渲染静态图。

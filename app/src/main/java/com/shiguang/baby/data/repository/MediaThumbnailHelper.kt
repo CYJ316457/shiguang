@@ -53,6 +53,14 @@ object MediaThumbnailHelper {
         }
     }.getOrNull()
 
+    fun createVideoFrame(
+        context: Context,
+        uri: Uri,
+        maxEdgePx: Int = ThumbnailDimensions.MAX_EDGE_PX
+    ): Bitmap? = runCatching {
+        extractVideoFrame(context, uri, maxEdgePx)
+    }.getOrNull()
+
     private fun decodePhoto(context: Context, uri: Uri): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -65,7 +73,11 @@ object MediaThumbnailHelper {
         return scale(decoded)
     }
 
-    private fun extractVideoFrame(context: Context, uri: Uri): Bitmap? {
+    private fun extractVideoFrame(
+        context: Context,
+        uri: Uri,
+        maxEdgePx: Int = ThumbnailDimensions.MAX_EDGE_PX
+    ): Bitmap? {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
@@ -74,21 +86,23 @@ object MediaThumbnailHelper {
                 val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
                 val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
                 if (w != null && h != null && w > 0 && h > 0) {
-                    val size = ThumbnailDimensions.scaleToMaxEdge(w, h)
+                    val size = ThumbnailDimensions.scaleToMaxEdge(w, h, maxEdgePx)
                     retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, size.width, size.height)
                 } else {
-                    retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let(::scale)
+                    retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?.let { scale(it, maxEdgePx) }
                 }
             } else {
-                retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let(::scale)
+                retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?.let { scale(it, maxEdgePx) }
             }
         } finally {
             retriever.release()
         }
     }
 
-    private fun scale(bitmap: Bitmap): Bitmap {
-        val size = ThumbnailDimensions.scaleToMaxEdge(bitmap.width, bitmap.height)
+    private fun scale(bitmap: Bitmap, maxEdgePx: Int = ThumbnailDimensions.MAX_EDGE_PX): Bitmap {
+        val size = ThumbnailDimensions.scaleToMaxEdge(bitmap.width, bitmap.height, maxEdgePx)
         if (size.width == bitmap.width && size.height == bitmap.height) return bitmap
         return Bitmap.createScaledBitmap(bitmap, size.width, size.height, true).also { bitmap.recycle() }
     }
