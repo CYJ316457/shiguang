@@ -11,3 +11,7 @@ class GrowthWidgetCompactProvider : BaseGrowthWidgetProvider() {
 class GrowthWidgetSquareProvider : BaseGrowthWidgetProvider() {
     override val variant: WidgetVariant = WidgetVariant.TWO_BY_TWO
 }
+
+class GrowthWidgetPhotoProvider : BaseGrowthWidgetProvider() {
+    override val variant: WidgetVariant = WidgetVariant.TWO_BY_TWO_PHOTO
+}

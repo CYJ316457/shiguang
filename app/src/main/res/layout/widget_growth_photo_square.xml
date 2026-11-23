@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 纯图片 2×2：不展示头像、姓名、年龄等任何文字，只铺满最近一张照片或视频首帧。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_photo_background"
+    android:clipToOutline="true"
+    android:contentDescription="@string/widget_photo_content_description">
+
+    <ImageView
+        android:id="@+id/widget_photo_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/widget_photo_placeholder"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_photo_placeholder_background">
+
+        <ImageView
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_gravity="center"
+            android:alpha="0.72"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_media_photo" />
+    </FrameLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_photo_border"
+        android:importantForAccessibility="no" />
+</FrameLayout>

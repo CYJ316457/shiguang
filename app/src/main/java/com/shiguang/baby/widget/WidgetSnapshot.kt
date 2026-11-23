@@ -3,10 +3,19 @@ package com.shiguang.baby.widget
 import com.shiguang.baby.domain.model.MediaType
 import com.shiguang.baby.R
 
-enum class WidgetVariant(val layoutResId: Int, val sizeDp: Pair<Int, Int>) {
+enum class WidgetVariant(
+    val layoutResId: Int,
+    val sizeDp: Pair<Int, Int>,
+    val visualMediaOnly: Boolean = false
+) {
     FOUR_BY_ONE(R.layout.widget_growth_compact, 300 to 82),
     TWO_BY_TWO(R.layout.widget_growth_square, 143 to 188),
-    FOUR_BY_TWO(R.layout.widget_growth, 300 to 208)
+    FOUR_BY_TWO(R.layout.widget_growth, 300 to 208),
+    TWO_BY_TWO_PHOTO(
+        R.layout.widget_growth_photo_square,
+        143 to 188,
+        visualMediaOnly = true
+    )
 }
 
 enum class WidgetState {
