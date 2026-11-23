@@ -40,6 +40,8 @@ captures/
 # Keystores (never commit)
 *.jks
 *.keystore
+/keystore/
+keystore.properties
 
 # OS files
 .DS_Store

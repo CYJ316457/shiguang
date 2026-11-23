@@ -16,6 +16,15 @@ val localProperties = Properties().apply {
 fun prop(key: String, default: String = ""): String =
     (localProperties.getProperty(key) ?: default).replace("\"", "\\\"")
 
+// ---- Release 签名（读取本地 keystore.properties，文件与密钥均不入库）----
+val keystoreProperties = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val releaseStoreFile = keystoreProperties.getProperty("storeFile")
+    ?.let(rootProject::file)
+    ?.takeIf { it.exists() }
+
 // ---- 版本号自动管理（3 位版本 major.minor.patch，每次打包成功后 patch +1）----
 // version.properties 记录「下一次打包将产出的版本」，打包成功后自动递增 PATCH 与 VERSION_CODE
 val versionPropsFile = rootProject.file("version.properties")
@@ -89,9 +98,25 @@ android {
         )
     }
 
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (releaseStoreFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
