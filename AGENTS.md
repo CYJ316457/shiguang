@@ -5,7 +5,7 @@
 原生 Android App（Kotlin + Jetpack Compose），记录宝宝成长的多媒体时间轴。  
 以出生日期为原点，按相对时间（"宝宝 X 岁 X 个月"）双向排列照片/视频/音频。
 
-在 MVP 时间轴之外，当前版本已实现：媒体编辑与全屏预览播放（含实况照片 / HEIC）、按天分组与密度控制、桌面成长小组件（多尺寸）、成长长图分享，以及两条同步通道——百度网盘（云端备份）与局域网面对面直传。
+在 MVP 时间轴之外，当前版本已实现：媒体编辑与全屏预览播放（含实况照片 / HEIC）、按天分组与密度控制、桌面成长小组件（多尺寸 / 纯图）、成长长图分享，以及两条同步通道——百度网盘（云端备份）与局域网面对面直传。
 
 ## 构建与运行
 
@@ -72,7 +72,7 @@ ShiGuangApp (Application) ── 持有 Repository / SyncCoordinator 实例
   │   ├── share/                     # ShareTimelineScreen
   │   ├── upload/                    # 上传 ActionSheet
   │   └── navigation/                # AppNavigation (NavHost)
-  ├── widget/                        # 桌面成长小组件（4×2 / 4×1 / 2×2 三尺寸）
+  ├── widget/                        # 桌面成长小组件（4×2 / 4×1 / 2×2 / 2×2 纯图）
   └── util/                          # ShareHelper（统一分享 Intent）
 ```
 
@@ -118,7 +118,7 @@ ShiGuangApp (Application) ── 持有 Repository / SyncCoordinator 实例
 - 图片加载使用 **Coil** (`AsyncImage`)；视频首帧缩略图用 `coil-video`
 - **深色模式已启用**：`ShiGuangTheme(darkTheme = isSystemInDarkTheme())`，`Color.kt` 里有完整 `Dark*` 令牌，改配色需同步深浅两套
 - 启动图标：`res/drawable/ic_launcher_shiguang`；宝宝头像预设：`avatar_preset_01..10`（`AvatarPresets`）
-- 桌面小组件：`widget/` 下 4×2、4×1、2×2 三尺寸成长卡（昵称 / 相对年龄 / 圆形头像 / 最近媒体缩略图），数据变化经 `GrowthWidgetRefresher` 进程内直调刷新
+- 桌面小组件：`widget/` 下 4×2、4×1、2×2 三尺寸成长卡（昵称 / 相对年龄 / 圆形头像 / 最近媒体缩略图），以及 2×2「拾光瞬间」纯图卡（无头像文字，仅最近照片或视频首帧；最新一条为音频时向前找最近视觉媒体）；数据变化经 `GrowthWidgetRefresher` 进程内直调刷新
 
 ### 已知问题
 - **单元测试必须在无中文路径下运行**：项目路径含中文（拾光）会使 Gradle 测试 worker

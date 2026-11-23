@@ -63,9 +63,14 @@ abstract class BaseGrowthWidgetProvider : AppWidgetProvider() {
         /** 快照重建 + RemoteViews 渲染 + 提交系统。onUpdate 与应用内直刷共用。 */
         internal suspend fun updateWidgets(context: Context, ids: IntArray, variant: WidgetVariant) {
             val app = context.applicationContext as ShiGuangApp
+            val loadLatestMedia = if (variant.visualMediaOnly) {
+                app.mediaRepository::getLatestVisualMediaItemOnce
+            } else {
+                app.mediaRepository::getLatestMediaItemOnce
+            }
             val snapshot = WidgetSnapshotBuilder(
                 loadBabyInfo = app.babyRepository::getBabyInfoOnce,
-                loadLatestMedia = app.mediaRepository::getLatestMediaItemOnce
+                loadLatestMedia = loadLatestMedia
             ).build()
             val views = WidgetRemoteViewsRenderer(context.applicationContext).render(snapshot, variant)
             AppWidgetManager.getInstance(context).updateAppWidget(ids, views)

@@ -41,6 +41,10 @@ class MediaRepository(
         return mediaItemDao.getLatestMediaItemOnce()?.toDomain()
     }
 
+    suspend fun getLatestVisualMediaItemOnce(): MediaItem? {
+        return mediaItemDao.getLatestVisualMediaItemOnce()?.toDomain()
+    }
+
     suspend fun getById(id: Long): MediaItem? {
         return mediaItemDao.getById(id)?.toDomain()
     }

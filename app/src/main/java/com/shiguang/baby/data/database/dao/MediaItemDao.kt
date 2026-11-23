@@ -30,6 +30,16 @@ interface MediaItemDao {
 
     @Query(
         """
+        SELECT * FROM media_items
+        WHERE media_type IN ('PHOTO', 'VIDEO')
+        ORDER BY taken_at DESC, id DESC
+        LIMIT 1
+        """
+    )
+    suspend fun getLatestVisualMediaItemOnce(): MediaItemEntity?
+
+    @Query(
+        """
         SELECT id, uuid, uri, media_type, taken_at, mime_type, file_size,
                duration_ms, thumbnail_uri, baby_id, note, time_source,
                motion_video_offset, motion_video_length

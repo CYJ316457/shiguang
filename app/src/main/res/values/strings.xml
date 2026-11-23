@@ -3,11 +3,14 @@
     <string name="widget_growth_label">拾光成长卡 4×2</string>
     <string name="widget_growth_compact_label">拾光成长卡 4×1</string>
     <string name="widget_growth_square_label">拾光成长卡 2×2</string>
+    <string name="widget_growth_photo_label">拾光瞬间 2×2</string>
     <string name="widget_unconfigured">请先在拾光中填写宝宝资料</string>
     <string name="widget_no_media">记录第一个瞬间</string>
     <string name="widget_media_content_description">最近一条媒体</string>
+    <string name="widget_photo_content_description">最近一张照片或视频首帧</string>
     <string name="widget_avatar_content_description">宝宝头像</string>
     <string name="widget_growth_description">展示宝宝姓名、年龄和最近记录的拾光成长卡</string>
     <string name="widget_growth_compact_description">展示宝宝头像、姓名和年龄的紧凑成长卡</string>
     <string name="widget_growth_square_description">展示宝宝资料和最近记录的方形成长卡</string>
+    <string name="widget_growth_photo_description">仅展示最近一张照片，视频自动显示首帧</string>
 </resources>
