@@ -66,7 +66,8 @@ ShiGuangApp (Application) ── 持有 Repository / SyncCoordinator 实例
   │   ├── home/                      # 时间轴：HomeScreen/ViewModel、DayGroupCard、BirthMarker、
   │   │                              #   TimelineControls(密度/月份索引/筛选/多选)、EditMediaSheet、DayMediaDialog
   │   ├── preview/                   # MediaPreviewScreen（全屏沉浸播放，Media3）+ MediaPlaybackPolicy
-  │   ├── settings/                  # SettingsScreen/ViewModel（兼首启引导）、AvatarPickerScreen/AvatarPresets
+  │   ├── settings/                  # SettingsScreen/ViewModel（兼首启引导）、AvatarPickerScreen、
+  │   │                              #   AvatarCropScreen/Processor/Geometry、AvatarPresets
   │   ├── sync/                      # BaiduSyncScreen/ViewModel
   │   ├── p2p/                       # FaceToFaceSyncScreen/ViewModel
   │   ├── share/                     # ShareTimelineScreen
@@ -92,6 +93,7 @@ ShiGuangApp (Application) ── 持有 Repository / SyncCoordinator 实例
 
 ### 文件存储
 - 媒体文件保存在 `context.filesDir/Pictures/`、`filesDir/Movies/`、`filesDir/Music/`
+- 自定义头像经 `AvatarCropProcessor` 裁成 512×512 JPEG，写入 `filesDir/Pictures/` 并以 FileProvider URI 保存
 - FileProvider 配置在 `res/xml/file_paths.xml`：`files-path` 映射 Pictures/Movies/Music，另有 `cache-path share/` 仅用于长图等导出分享
 - **不要用 `getExternalFilesDir()`** — FileProvider 的 `files-path` 映射的是 `context.filesDir`，两者路径不同
 
@@ -118,6 +120,7 @@ ShiGuangApp (Application) ── 持有 Repository / SyncCoordinator 实例
 - 图片加载使用 **Coil** (`AsyncImage`)；视频首帧缩略图用 `coil-video`
 - **深色模式已启用**：`ShiGuangTheme(darkTheme = isSystemInDarkTheme())`，`Color.kt` 里有完整 `Dark*` 令牌，改配色需同步深浅两套
 - 启动图标：`res/drawable/ic_launcher_shiguang`；宝宝头像预设：`avatar_preset_01..10`（`AvatarPresets`）
+- 自定义头像：相册选图后进入 `AvatarCropScreen` 正方形裁剪，支持拖动定位、双指缩放与 1–5 倍滑杆；显示仍统一圆形裁切
 - 桌面小组件：`widget/` 下 4×2、4×1、2×2 三尺寸成长卡（昵称 / 相对年龄 / 圆形头像 / 最近媒体缩略图），数据变化经 `GrowthWidgetRefresher` 进程内直调刷新
 
 ### 已知问题

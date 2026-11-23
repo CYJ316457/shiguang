@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -41,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import com.shiguang.baby.data.repository.MediaFileHelper
+import coil.compose.AsyncImage
 import com.shiguang.baby.ui.theme.Primary
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,20 +64,27 @@ fun AvatarPickerScreen(
     onAvatarSelected: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var selectedUri by remember(currentAvatarUri) { mutableStateOf(currentAvatarUri) }
+    var selectedUri by rememberSaveable(currentAvatarUri) { mutableStateOf(currentAvatarUri) }
+    var cropSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        // 按真实 MIME 推断扩展名，避免 PNG 等内容被存成 .jpg
-        val mimeType = MediaFileHelper.getMimeType(context, uri).ifBlank { "image/jpeg" }
-        val displayName = MediaFileHelper.getDisplayName(context, uri)
-        val extension = MediaFileHelper.getExtension(mimeType, displayName)
-        val copied = MediaFileHelper.copyToInternalStorage(context, uri, extension)
-        if (copied != null) {
-            selectedUri = copied.toString()
-        }
+        cropSourceUri = uri.toString()
+    }
+
+    val croppingUri = cropSourceUri?.let(Uri::parse)
+    if (croppingUri != null) {
+        AvatarCropScreen(
+            sourceUri = croppingUri,
+            onCancel = { cropSourceUri = null },
+            onCropped = { croppedUri ->
+                selectedUri = croppedUri
+                cropSourceUri = null
+            }
+        )
+        return
     }
 
     Scaffold(
@@ -107,11 +117,48 @@ fun AvatarPickerScreen(
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = "可爱手绘风格预选，也可以从相册自选",
+                text = "选择可爱预选，或从相册选图后裁剪成正方形",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(16.dp))
+
+            val customSelected = !selectedUri.isNullOrBlank() &&
+                !AvatarPresets.isPreset(selectedUri, context)
+            if (customSelected) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AsyncImage(
+                        model = selectedUri,
+                        contentDescription = "当前自定义头像",
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .border(2.dp, Primary, CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "已选择自定义头像",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "可重新选择相册图片并调整裁剪位置",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
@@ -147,7 +194,7 @@ fun AvatarPickerScreen(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.size(8.dp))
-                Text("从相册选择")
+                Text("从相册选择并裁剪")
             }
 
             Spacer(modifier = Modifier.height(12.dp))

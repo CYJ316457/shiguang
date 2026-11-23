@@ -40,4 +40,9 @@ object AvatarPresets {
         val idForm = "android.resource://${context.packageName}/$resId"
         return uri == idForm || uri.endsWith("/${context.resources.getResourceEntryName(resId)}")
     }
+
+    fun isPreset(uri: String?, context: Context): Boolean {
+        if (uri.isNullOrBlank()) return false
+        return drawableIds.any { matchesPreset(uri, it, context) }
+    }
 }
