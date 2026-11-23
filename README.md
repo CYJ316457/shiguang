@@ -45,65 +45,6 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.shiguang.baby/.MainActivity
 ```
 
-首次启动会引导设置宝宝姓名与出生日期（必填，不可跳过），随后进入时间轴。
-
-## 技术栈
-
-| 组件 | 用途 |
-|------|------|
-| Kotlin + Jetpack Compose | UI 全 Compose，Material3 |
-| Room + KSP | 本地数据库（`shiguang.db`，schema v7） |
-| Navigation Compose | 页面路由 |
-| Coil (`coil-compose` / `coil-video`) | 图片加载 / 视频首帧缩略图 |
-| Media3 ExoPlayer | 音视频播放 |
-| OkHttp | 百度网盘 HTTP 客户端 |
-| androidx.security-crypto | 百度 token 加密存储 |
-| androidx.browser | CustomTabs OAuth 授权页 |
-| androidx.exifinterface | EXIF 拍摄时间 / Motion Photo XMP |
-| Plus Jakarta Sans + Inter | 可变字体（标题 / 正文） |
-
-## 项目结构
-
-```
-ShiGuangApp (Application)
-├── data/          # 数据层
-│   ├── database/  # Room Entity / DAO / AppDatabase
-│   ├── repository/ # BabyRepository / MediaRepository / MediaFileHelper / 导入去重 / 缩略图
-│   ├── baidu/     # 百度网盘同步：OAuth、分块上传、Token 加密
-│   ├── p2p/       # 面对面同步：NSD 发现、TCP socket、帧协议
-│   ├── sync/      # 通用同步协调：SyncCoordinator / Merger、删除日志
-│   ├── playback/  # 实况照片内嵌视频读取
-│   └── share/     # 成长长图海报渲染
-├── domain/        # 领域层（纯 Kotlin）
-│   ├── model/     # BabyInfo / MediaItem / MediaType / TimeSource / TimelineItem
-│   ├── usecase/   # CalculateRelativeTimeUseCase（含里程碑）
-│   ├── p2p / sync # P2P 合并 / 同步合并
-├── ui/            # 表现层（Compose）
-│   ├── theme/     # 配色 / 字体 / 主题（含跟随系统深色模式）
-│   ├── home/      # 时间轴首页 / 按天分组卡 / 出生标记 / 时间轴控制
-│   ├── preview/   # 全屏沉浸预览
-│   ├── settings/  # 设置页（兼首启引导）/ 头像选择
-│   ├── sync/ p2p/ share/ upload/ navigation/
-├── widget/        # 桌面成长小组件（三尺寸）
-└── util/          # ShareHelper
-```
-
-## 文档
-
-| 文档 | 内容 |
-|------|------|
-| [docs/prd/PRD.md](docs/prd/PRD.md) | 产品需求文档：用户故事、功能列表、数据模型、时间轴规则、验收标准 |
-| [docs/design/DESIGN_SYSTEM.md](docs/design/DESIGN_SYSTEM.md) | 设计系统：配色、字体、组件、布局、动效 |
-| [AGENTS.md](AGENTS.md) | 开发指引：架构、关键规则、同步机制、已知问题（给协作者 / AI 代理） |
-
-> 深入开发请先读 `AGENTS.md` —— 它记录了数据持久化、文件存储、时间轴逻辑、同步策略等关键约束。
-
-## 已知限制
-
-- **中文路径影响单元测试**：项目路径含中文（拾光），Gradle 测试 worker 类加载会失败。需用 `subst` 虚拟盘符绕过，详见 `AGENTS.md`「已知问题」。`assembleDebug` 不受影响。
-- **数据本地化**：Room 本地数据库 + `filesDir` 文件存储，无强制云端；同步为可选（百度网盘 / 面对面）。
-- **单宝宝**：MVP 阶段仅支持一个宝宝，`babyId` / `uuid` 为多宝宝与跨设备同步预留。
-
 ## 许可
 
 本项目为个人作品，暂未声明开源许可证。
