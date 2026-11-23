@@ -31,6 +31,14 @@ adb shell pm clear com.shiguang.baby
 
 **版本号自动管理**：版本由根目录 `version.properties` 驱动（`VERSION_MAJOR/MINOR/PATCH/VERSION_CODE`），每次 `assemble` / `bundle` / `package` / `install` 打包任务成功后自动 PATCH 与 VERSION_CODE +1（`*Classes` / `*Resources` / `*UnitTest` 任务已排除，编译与单测不会误增）。该文件记录的是「下一次打包将产出的版本」，需纳入版本控制；重置版本号请手动编辑该文件。
 
+**正式签名与发布**：
+- 签名密钥：`keystore/shiguang-release.p12`（RSA 4096，有效期至 2054-04-10）
+- 密码与别名：根目录 `keystore.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`）
+- 两者均已被 `.gitignore` 排除，**严禁提交**；请离线备份密钥与密码，丢失后将无法覆盖升级已发布版本
+- 证书 SHA-256：`6A:F2:94:D2:6E:D1:11:F1:EF:47:62:AC:1B:81:54:7D:F7:EE:A6:DD:6E:2C:E1:14:D8:5C:7D:31:93:AE:B4:45`
+- `app/build.gradle.kts` 检测到上述文件时会自动为 release 变体签名；缺失时回退为未签名 APK
+- 发布流程：`assembleRelease` → apksigner 校验 → 复制 APK 到 `release/` → 打 `vX.Y.Z` 标签 → 创建 GitHub Release
+
 ## 架构
 
 ```
