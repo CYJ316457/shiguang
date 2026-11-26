@@ -24,6 +24,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 
 data class P2pSyncSummary(
@@ -45,13 +46,21 @@ sealed class P2pProgress {
 
 class P2pCancelled(message: String) : Exception(message)
 
+data class PairCodeRequest(
+    val peer: P2pMessage.PairCodeRequired,
+    val wasTrusted: Boolean
+)
+
 /**
  * 面对面同步会话引擎（单驱动模型）：
  * 发起方是唯一驱动者——基于同一份交换快照代算对方计划（planner 镜像调用，两端计划互补），
  * 依次完成冲突裁决→拉取→推送→baby→Done；响应方是纯 serve 循环，不主动发起任何请求。
  * 所有阻塞收发包裹在 Dispatchers.IO；取消/断开依赖 P2pConnection.close() 解除阻塞读。
  */
-class P2pSyncEngine(private val store: P2pLocalStore) {
+class P2pSyncEngine(
+    private val store: P2pLocalStore,
+    private val trustedDevices: TrustedDeviceStore
+) {
 
     private val _progress = MutableStateFlow<P2pProgress>(P2pProgress.Idle)
     val progress: StateFlow<P2pProgress> = _progress.asStateFlow()
@@ -63,9 +72,10 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
 
     suspend fun runInitiator(
         conn: P2pConnection,
-        pairCode: String,
         deviceName: String,
         deviceId: String,
+        requestPairCode: suspend (PairCodeRequest) -> String,
+        onAuthorized: () -> Unit,
         resolveConflicts: suspend (List<SyncConflict>) -> Map<String, String>
     ): P2pProgress = withContext(Dispatchers.IO) {
         var downloaded = 0
@@ -73,24 +83,26 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         var deletedCount = 0
         val pendingMark = mutableListOf<String>() // 推送成功 uuid 收集，Done 双向确认后才 markSynced，中途失败保持 dirty 可重推
         try {
-            conn.sendText(P2pProtocol.encode(P2pMessage.Hello(P2P_PROTOCOL_VERSION, deviceName, deviceId, pairCode)))
-            val ackText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
-            // Err（如配对码错误）优先透传其 message，避免发起方看到"期望 HelloAck"类黑话
-            val ack = when (val decoded = P2pProtocol.decode(ackText)) {
-                is P2pMessage.HelloAck -> decoded
-                is P2pMessage.Err -> throw P2pProtocolException(decoded.message)
-                else -> throw P2pProtocolException("期望 HelloAck")
-            }
+            conn.sendText(P2pProtocol.encode(P2pMessage.Hello(P2P_PROTOCOL_VERSION, deviceName, deviceId)))
+            val ack = awaitAuthorization(conn, requestPairCode)
             if (ack.protocolVersion != P2P_PROTOCOL_VERSION) {
-                conn.sendText(P2pProtocol.encode(P2pMessage.Err(P2pProtocol.ERR_VERSION, "协议版本不一致，请双方升级 App")))
-                throw P2pProtocolException("协议版本不一致")
+                failVersion(conn)
             }
+            // 被连接方确认落盘成功才回 true；已存在的信任会话只刷新 lastSeenAt
+            if (ack.trustGranted) {
+                trustedDevices.trust(ack.deviceId, ack.deviceName)
+            } else if (trustedDevices.isTrusted(ack.deviceId)) {
+                trustedDevices.touch(ack.deviceId, ack.deviceName)
+            }
+            onAuthorized()
             _progress.value = P2pProgress.Exchanging
             val mySnapshot = store.buildSnapshot()
             val myDirty = store.dirtyUuids()
             val myDeleteLog = store.deleteLog()
             val myAvatar = store.avatarMeta()
-            conn.sendText(P2pProtocol.encode(buildHelloAck(mySnapshot, myDirty, myDeleteLog, myAvatar, deviceName, deviceId)))
+            conn.sendText(P2pProtocol.encode(
+                buildHelloAck(mySnapshot, myDirty, myDeleteLog, myAvatar, deviceName, deviceId)
+            ))
 
             _progress.value = P2pProgress.Merging
             val peerSnapshot = decodePeerSnapshot(ack)
@@ -169,6 +181,8 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         } catch (e: CancellationException) {
             runCatching { conn.close() }
             throw e
+        } catch (e: SocketTimeoutException) {
+            finishFailed("连接超时，请确认双方仍在同步页面后重试")
         } catch (e: Exception) {
             runCatching { conn.sendText(P2pProtocol.encode(P2pMessage.Cancel(e.message ?: "错误"))) }
             finishFailed(e.message ?: "同步失败")
@@ -177,30 +191,83 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         }
     }
 
+    /**
+     * 被连接方在展示确认面板前读取 Hello。
+     * 成功后将读超时恢复为握手窗口；版本/协议/超时失败时尽力告知对端并抛出中文异常。
+     */
+    suspend fun readHello(conn: P2pConnection): P2pMessage.Hello = withContext(Dispatchers.IO) {
+        conn.setReadTimeout(P2pConnection.HELLO_TIMEOUT_MS)
+        val text = try {
+            conn.receiveText() ?: throw P2pProtocolException("连接中断")
+        } catch (e: SocketTimeoutException) {
+            handshakeError(conn, P2pProtocol.ERR_VERSION, "握手超时，请确认双方已升级到最新版本")
+        }
+        val hello = try {
+            P2pProtocol.decode(text) as? P2pMessage.Hello
+                ?: throw P2pProtocolException("期望 Hello")
+        } catch (e: Exception) {
+            handshakeError(conn, P2pProtocol.ERR_PROTOCOL, "连接协议异常，请确认双方已升级到最新版本")
+        }
+        if (hello.protocolVersion != P2P_PROTOCOL_VERSION) {
+            handshakeError(conn, P2pProtocol.ERR_VERSION, "协议版本不一致，请双方升级 App")
+        }
+        conn.setReadTimeout(P2pConnection.HANDSHAKE_TIMEOUT_MS)
+        hello
+    }
+
+    /** 被连接方用户拒绝：先告知对端，再关闭连接。 */
+    suspend fun reject(conn: P2pConnection, message: String = "对方拒绝同步") {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                conn.sendText(P2pProtocol.encode(P2pMessage.Err(P2pProtocol.ERR_REJECTED, message)))
+            }
+            runCatching { conn.close() }
+        }
+    }
+
     suspend fun runResponder(
         conn: P2pConnection,
-        expectedPairCode: String,
+        hello: P2pMessage.Hello,
         deviceName: String,
         deviceId: String,
-        onPaired: () -> Unit = {}
+        trustRequested: Boolean,
+        onPairCode: (String) -> Unit,
+        onAuthorized: () -> Unit
     ): P2pProgress = withContext(Dispatchers.IO) {
         var downloaded = 0
         var uploaded = 0
         var deletedCount = 0
         val pendingMark = mutableListOf<String>() // 服务成功 uuid 收集，Done 双向确认后才 markSynced，中途失败保持 dirty 可重推
         try {
-            val helloText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
-            val hello = P2pProtocol.decode(helloText) as? P2pMessage.Hello
-                ?: throw P2pProtocolException("期望 Hello")
             if (hello.protocolVersion != P2P_PROTOCOL_VERSION) {
-                conn.sendText(P2pProtocol.encode(P2pMessage.Err(P2pProtocol.ERR_VERSION, "协议版本不一致，请双方升级 App")))
-                throw P2pProtocolException("协议版本不一致")
+                failVersion(conn)
             }
-            if (hello.pairCode != expectedPairCode) {
-                conn.sendText(P2pProtocol.encode(P2pMessage.Err(P2pProtocol.ERR_PAIR_CODE, "配对码错误")))
-                throw P2pProtocolException("配对码错误")
+            val peerTrusted = trustedDevices.isTrusted(hello.deviceId)
+            var trustGranted = false
+            if (peerTrusted) {
+                trustedDevices.touch(hello.deviceId, hello.deviceName)
+            } else {
+                val pairCode = generatePairCode()
+                conn.sendText(P2pProtocol.encode(
+                    P2pMessage.PairCodeRequired(P2P_PROTOCOL_VERSION, deviceName, deviceId)
+                ))
+                onPairCode(pairCode)
+                val proofText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
+                val proof = when (val decoded = P2pProtocol.decode(proofText)) {
+                    is P2pMessage.PairCodeProof -> decoded
+                    is P2pMessage.Err -> throw P2pProtocolException(errText(decoded))
+                    is P2pMessage.Cancel -> throw P2pCancelled(decoded.reason)
+                    else -> throw P2pProtocolException("期望 PairCodeProof")
+                }
+                if (proof.pairCode != pairCode) {
+                    conn.sendText(P2pProtocol.encode(P2pMessage.Err(P2pProtocol.ERR_PAIR_CODE, "配对码错误")))
+                    throw P2pProtocolException("配对码错误")
+                }
+                if (trustRequested) {
+                    trustGranted = trustedDevices.trust(hello.deviceId, hello.deviceName)
+                }
             }
-            onPaired() // 配对验证通过：通知 UI 离开配对码页进入同步；须早于首个进度发射（UI 按 Syncing 阶段过滤进度）
+            onAuthorized() // 授权通过：通知 UI 离开确认/配对码页进入同步；须早于首个进度发射
             // 会话超时推迟到首个文件请求/推送到达再切短：在此之前发起方可能正阻塞在用户冲突裁决，
             // 与配对码输入同为用户交互窗口，应沿用握手超时（180s）而非帧间超时（30s）。
             _progress.value = P2pProgress.Exchanging
@@ -208,7 +275,12 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
             val myDirty = store.dirtyUuids()
             val myDeleteLog = store.deleteLog()
             val myAvatar = store.avatarMeta()
-            conn.sendText(P2pProtocol.encode(buildHelloAck(mySnapshot, myDirty, myDeleteLog, myAvatar, deviceName, deviceId)))
+            conn.sendText(P2pProtocol.encode(
+                buildHelloAck(
+                    mySnapshot, myDirty, myDeleteLog, myAvatar, deviceName, deviceId,
+                    trustGranted = trustGranted
+                )
+            ))
             val ackText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
             val ack = when (val decoded = P2pProtocol.decode(ackText)) {
                 is P2pMessage.HelloAck -> decoded
@@ -277,6 +349,8 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         } catch (e: CancellationException) {
             runCatching { conn.close() }
             throw e
+        } catch (e: SocketTimeoutException) {
+            finishFailed("连接超时，请确认双方仍在同步页面后重试")
         } catch (e: Exception) {
             runCatching { conn.sendText(P2pProtocol.encode(P2pMessage.Cancel(e.message ?: "错误"))) }
             finishFailed(e.message ?: "同步失败")
@@ -438,13 +512,75 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         SyncPackageCodec.decodeMediaIndex("""{"formatVersion":1,"items":[$entryJson]}""").items.firstOrNull()
     }.getOrNull()
 
+    /**
+     * 发起方完成首轮授权：
+     * - 已信任：直接收到 HelloAck；
+     * - 未信任/信任已撤销：收到 PairCodeRequired -> 取码 -> 提交 PairCodeProof -> 等 HelloAck。
+     */
+    private suspend fun awaitAuthorization(
+        conn: P2pConnection,
+        requestPairCode: suspend (PairCodeRequest) -> String
+    ): P2pMessage.HelloAck {
+        val firstText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
+        return when (val first = P2pProtocol.decode(firstText)) {
+            is P2pMessage.HelloAck -> first
+            is P2pMessage.PairCodeRequired -> {
+                if (first.protocolVersion != P2P_PROTOCOL_VERSION) {
+                    failVersion(conn)
+                }
+                // 对方不再认可本机信任：清除陈旧记录并由 UI 提示重新配对
+                val wasTrusted = trustedDevices.isTrusted(first.deviceId)
+                if (wasTrusted) trustedDevices.remove(first.deviceId)
+                val code = requestPairCode(PairCodeRequest(first, wasTrusted))
+                if (code.length != 6) throw P2pProtocolException("请输入 6 位配对码")
+                conn.sendText(P2pProtocol.encode(P2pMessage.PairCodeProof(code)))
+                val replyText = conn.receiveText() ?: throw P2pProtocolException("连接中断")
+                when (val reply = P2pProtocol.decode(replyText)) {
+                    is P2pMessage.HelloAck -> reply
+                    is P2pMessage.Err -> throw P2pProtocolException(errText(reply))
+                    is P2pMessage.Cancel -> throw P2pCancelled(reply.reason)
+                    else -> throw P2pProtocolException("期望 HelloAck")
+                }
+            }
+            is P2pMessage.Err -> throw P2pProtocolException(errText(first))
+            is P2pMessage.Cancel -> throw P2pCancelled(first.reason)
+            else -> throw P2pProtocolException("期望 HelloAck 或 PairCodeRequired")
+        }
+    }
+
+    private fun handshakeError(conn: P2pConnection, code: Int, message: String): Nothing {
+        runCatching { conn.sendText(P2pProtocol.encode(P2pMessage.Err(code, message))) }
+        throw P2pProtocolException(message)
+    }
+
+    private fun failVersion(conn: P2pConnection): Nothing =
+        handshakeError(conn, P2pProtocol.ERR_VERSION, "协议版本不一致，请双方升级 App")
+
+    private fun errText(err: P2pMessage.Err): String {
+        if (err.message.isNotBlank()) return err.message
+        return when (err.code) {
+            P2pProtocol.ERR_VERSION -> "协议版本不一致，请双方升级 App"
+            P2pProtocol.ERR_PAIR_CODE -> "配对码错误，请重新连接"
+            P2pProtocol.ERR_REJECTED -> "对方拒绝同步"
+            P2pProtocol.ERR_PROTOCOL -> "连接协议异常，请确认双方已升级"
+            else -> "同步失败"
+        }
+    }
+
+    private fun generatePairCode(): String {
+        val sb = StringBuilder()
+        repeat(6) { sb.append((0..9).random()) }
+        return sb.toString()
+    }
+
     private fun buildHelloAck(
         snapshot: LocalSyncSnapshot,
         dirtyUuids: Set<String>,
         deleteLog: Map<String, Long>,
         avatar: AvatarMeta?,
         deviceName: String,
-        deviceId: String
+        deviceId: String,
+        trustGranted: Boolean = false
     ): P2pMessage.HelloAck = P2pMessage.HelloAck(
         protocolVersion = P2P_PROTOCOL_VERSION,
         deviceName = deviceName,
@@ -454,7 +590,8 @@ class P2pSyncEngine(private val store: P2pLocalStore) {
         deleteLogJson = DeleteLogCodec.encode(deleteLog),
         dirtyUuids = dirtyUuids.toList(),
         avatarMetaJson = P2pProtocol.encodeAvatarMeta(avatar),
-        freeBytes = store.freeBytes()
+        freeBytes = store.freeBytes(),
+        trustGranted = trustGranted
     )
 
     private fun decodePeerSnapshot(ack: P2pMessage.HelloAck): LocalSyncSnapshot {

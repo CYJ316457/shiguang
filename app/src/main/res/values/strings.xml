@@ -4,6 +4,7 @@
     <string name="widget_growth_compact_label">拾光成长卡 4×1</string>
     <string name="widget_growth_square_label">拾光成长卡 2×2</string>
     <string name="widget_growth_photo_label">拾光瞬间 2×2</string>
+    <string name="widget_growth_day_label">拾光第 N 天 4×2</string>
     <string name="widget_unconfigured">请先在拾光中填写宝宝资料</string>
     <string name="widget_no_media">记录第一个瞬间</string>
     <string name="widget_media_content_description">最近一条媒体</string>
@@ -13,4 +14,13 @@
     <string name="widget_growth_compact_description">展示宝宝头像、姓名和年龄的紧凑成长卡</string>
     <string name="widget_growth_square_description">展示宝宝资料和最近记录的方形成长卡</string>
     <string name="widget_growth_photo_description">仅展示最近一张照片，视频自动显示首帧</string>
+    <string name="widget_growth_day_description">用最近一张照片记录宝宝来到世界的第几天</string>
+    <string name="widget_day_content_description">宝宝最近一张照片，叠加出生天数</string>
+    <string name="widget_day_arrived">来到这个世界</string>
+    <string name="widget_day_waiting">距离见面还有</string>
+    <string name="widget_day_prefix">第</string>
+    <string name="widget_day_suffix">天</string>
+    <string name="widget_day_note_arrived">今天也在好好长大</string>
+    <string name="widget_day_note_waiting">我们都在等你呀</string>
+    <string name="widget_day_empty">记录第一个瞬间</string>
 </resources>

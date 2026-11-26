@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -120,6 +121,7 @@ fun FaceToFaceSyncScreen(
             when (state.phase) {
                 F2FPhase.Discovering -> DiscoveringContent(viewModel, state)
                 F2FPhase.Connecting -> ConnectingContent()
+                F2FPhase.AwaitingPeer -> AwaitingPeerContent(state)
                 F2FPhase.AwaitingAccept -> AwaitingAcceptContent(viewModel, state)
                 F2FPhase.Pairing -> PairingContent(viewModel, state)
                 F2FPhase.Syncing -> SyncingContent(state)
@@ -204,6 +206,30 @@ private fun DiscoveringContent(viewModel: FaceToFaceSyncViewModel, state: FaceTo
             HorizontalDivider()
         }
     }
+    if (state.trustedDevices.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(12.dp))
+        Text("已信任设备", style = MaterialTheme.typography.titleMedium)
+        state.trustedDevices.forEach { device ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = device.displayName)
+                    Text(
+                        text = "#${device.deviceId.take(8)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = { viewModel.removeTrustedDevice(device.deviceId) }) {
+                    Text("移除")
+                }
+            }
+            HorizontalDivider()
+        }
+    }
     Spacer(modifier = Modifier.height(12.dp))
     Text("或手动连接", style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,11 +274,54 @@ private fun ConnectingContent() {
 }
 
 @Composable
+private fun AwaitingPeerContent(state: FaceToFaceUiState) {
+    Spacer(modifier = Modifier.height(24.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = if (state.pairCodeSubmitting) "正在验证配对码…" else "等待对方确认…",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    state.peerDeviceName?.let {
+        Text(it, style = MaterialTheme.typography.titleMedium)
+    }
+    Text("请让对方在手机上点「接受同步」", color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
 private fun AwaitingAcceptContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFaceUiState) {
     Spacer(modifier = Modifier.height(24.dp))
     if (!state.awaitAccepted) {
-        Text("对方请求同步", style = MaterialTheme.typography.titleMedium)
-        Text("确认后生成配对码", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = "「${state.peerDeviceName ?: "对方"}」请求同步",
+            style = MaterialTheme.typography.titleMedium
+        )
+        state.peerDeviceId?.takeIf { it.isNotBlank() }?.let {
+            Text(
+                text = "设备 ID：${it.take(8)}（前 8 位）",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (state.peerTrusted) {
+            Text("已信任设备 · 本次无需配对码", color = MaterialTheme.colorScheme.primary)
+        } else if (state.peerTrustable) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = state.trustDevice,
+                    onCheckedChange = viewModel::setTrustDevice
+                )
+                Text("信任此设备，下次无需配对码")
+            }
+            Text("接受后将生成配对码", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text(
+                "该设备无法保存信任，本次仍需配对码",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Row {
             Button(
                 onClick = { viewModel.respondAcceptance(true) },
@@ -277,6 +346,7 @@ private fun AwaitingAcceptContent(viewModel: FaceToFaceSyncViewModel, state: Fac
                 color = MaterialTheme.colorScheme.primary
             )
         }
+        Text("配对码 3 分钟内有效", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("等待对方输入配对码…", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -284,6 +354,9 @@ private fun AwaitingAcceptContent(viewModel: FaceToFaceSyncViewModel, state: Fac
 @Composable
 private fun PairingContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFaceUiState) {
     Spacer(modifier = Modifier.height(24.dp))
+    if (state.staleTrustCleared) {
+        Text("对方已取消信任，需要重新配对", color = MaterialTheme.colorScheme.primary)
+    }
     Text("输入对方手机上显示的 6 位配对码", style = MaterialTheme.typography.titleMedium)
     OutlinedTextField(
         value = state.pairCodeInput,
@@ -293,12 +366,14 @@ private fun PairingContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFace
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
+    Text("配对码 3 分钟内有效", color = MaterialTheme.colorScheme.onSurfaceVariant)
     Button(
         onClick = viewModel::startInitiatorSync,
         shape = RoundedCornerShape(12.dp),
+        enabled = state.pairCodeInput.length == 6,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("开始同步")
+        Text(if (state.pairCodeSubmitting) "正在验证…" else "开始同步")
     }
 }
 

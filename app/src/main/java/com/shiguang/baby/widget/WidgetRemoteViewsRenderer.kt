@@ -32,6 +32,9 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
         if (variant == WidgetVariant.TWO_BY_TWO_PHOTO) {
             return renderPhotoOnly(snapshot, variant)
         }
+        if (variant == WidgetVariant.FOUR_BY_TWO_DAY) {
+            return renderDayCard(snapshot, variant)
+        }
         val views = RemoteViews(context.packageName, variant.layoutResId)
         views.setTextViewText(R.id.widget_name, snapshot.babyName)
         views.setTextViewText(R.id.widget_age, snapshot.relativeAge)
@@ -49,6 +52,7 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
             WidgetVariant.TWO_BY_TWO -> renderMediaCard(views, snapshot, showDate = false)
             WidgetVariant.FOUR_BY_TWO -> renderMediaCard(views, snapshot, showDate = true)
             WidgetVariant.TWO_BY_TWO_PHOTO -> Unit
+            WidgetVariant.FOUR_BY_TWO_DAY -> Unit
         }
         if (variant == WidgetVariant.TWO_BY_TWO) {
             // 竖排布局：隐藏媒体后仅剩头部，置中避免顶部悬空
@@ -59,6 +63,92 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
             )
         }
         return views
+    }
+
+    private fun renderDayCard(
+        snapshot: WidgetSnapshot,
+        variant: WidgetVariant
+    ): RemoteViews {
+        val views = RemoteViews(context.packageName, variant.layoutResId)
+        views.setOnClickPendingIntent(R.id.widget_root, homePendingIntent())
+
+        val configured = snapshot.state != WidgetState.UNCONFIGURED
+        views.setViewVisibility(
+            R.id.widget_day_top,
+            if (configured) View.VISIBLE else View.GONE
+        )
+        views.setViewVisibility(
+            R.id.widget_day_bottom,
+            if (configured) View.VISIBLE else View.GONE
+        )
+        views.setViewVisibility(
+            R.id.widget_day_star,
+            if (configured) View.VISIBLE else View.GONE
+        )
+        views.setViewVisibility(
+            R.id.widget_day_unconfigured_text,
+            if (configured) View.GONE else View.VISIBLE
+        )
+        views.setViewVisibility(
+            R.id.widget_day_placeholder_icon,
+            if (configured) View.VISIBLE else View.GONE
+        )
+        views.setViewVisibility(
+            R.id.widget_day_empty_text,
+            if (configured && snapshot.latestMedia == null) View.VISIBLE else View.GONE
+        )
+
+        if (configured) {
+            views.setTextViewText(R.id.widget_name, snapshot.babyName)
+            views.setTextViewText(R.id.widget_age, snapshot.relativeAge)
+            views.setTextViewText(R.id.widget_date, snapshot.todayLabel)
+            renderAvatar(views, snapshot.avatarUri)
+            renderDayCount(views, snapshot.dayNumber)
+        }
+
+        val bitmap = snapshot.latestMedia
+            ?.takeIf { snapshot.state == WidgetState.CONFIGURED }
+            ?.let(::loadPhotoOnlyBitmap)
+        if (bitmap != null) {
+            views.setImageViewBitmap(R.id.widget_day_image, bitmap)
+            views.setViewVisibility(R.id.widget_day_image, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_day_placeholder, View.GONE)
+        } else {
+            views.setViewVisibility(R.id.widget_day_image, View.GONE)
+            views.setViewVisibility(R.id.widget_day_placeholder, View.VISIBLE)
+        }
+        return views
+    }
+
+    private fun renderDayCount(views: RemoteViews, dayNumber: Int?) {
+        val day = dayNumber ?: 1
+        val suffix = context.getString(R.string.widget_day_suffix)
+        if (day >= 1) {
+            views.setTextViewText(
+                R.id.widget_day_eyebrow,
+                context.getString(R.string.widget_day_arrived)
+            )
+            views.setViewVisibility(R.id.widget_day_prefix, View.VISIBLE)
+            views.setTextViewText(R.id.widget_day_number, day.toString())
+            views.setTextViewText(R.id.widget_day_suffix, suffix)
+            views.setTextViewText(
+                R.id.widget_day_note,
+                context.getString(R.string.widget_day_note_arrived)
+            )
+        } else {
+            // 预产期还没到：改成「距离见面还有 N 天」，避免出现第 0 天/负数天。
+            views.setTextViewText(
+                R.id.widget_day_eyebrow,
+                context.getString(R.string.widget_day_waiting)
+            )
+            views.setViewVisibility(R.id.widget_day_prefix, View.GONE)
+            views.setTextViewText(R.id.widget_day_number, (1 - day).toString())
+            views.setTextViewText(R.id.widget_day_suffix, suffix)
+            views.setTextViewText(
+                R.id.widget_day_note,
+                context.getString(R.string.widget_day_note_waiting)
+            )
+        }
     }
 
     private fun renderPhotoOnly(snapshot: WidgetSnapshot, variant: WidgetVariant): RemoteViews {

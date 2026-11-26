@@ -15,6 +15,11 @@ enum class WidgetVariant(
         R.layout.widget_growth_photo_square,
         143 to 188,
         visualMediaOnly = true
+    ),
+    FOUR_BY_TWO_DAY(
+        R.layout.widget_growth_day,
+        300 to 208,
+        visualMediaOnly = true
     )
 }
 
@@ -37,7 +42,9 @@ data class WidgetSnapshot(
     val relativeAge: String,
     val todayLabel: String,
     val avatarUri: String?,
-    val latestMedia: WidgetLatestMedia?
+    val latestMedia: WidgetLatestMedia?,
+    /** 出生日算第 1 天；出生前为 0 或负数。 */
+    val dayNumber: Int? = null
 ) {
     companion object {
         fun unconfigured(todayLabel: String): WidgetSnapshot = WidgetSnapshot(

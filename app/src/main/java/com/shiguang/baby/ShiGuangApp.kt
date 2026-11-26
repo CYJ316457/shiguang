@@ -9,7 +9,9 @@ import com.shiguang.baby.data.baidu.BaiduPanClient
 import com.shiguang.baby.data.baidu.BaiduTokenStore
 import com.shiguang.baby.data.database.AppDatabase
 import com.shiguang.baby.data.p2p.AndroidP2pLocalStore
+import com.shiguang.baby.data.p2p.FileTrustedDeviceStore
 import com.shiguang.baby.data.p2p.P2pSyncEngine
+import com.shiguang.baby.data.p2p.TrustedDeviceStore
 import com.shiguang.baby.data.repository.BabyRepository
 import com.shiguang.baby.data.repository.MediaRepository
 import com.shiguang.baby.data.sync.DeleteLogStore
@@ -45,6 +47,8 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
         private set
     lateinit var p2pSyncEngine: P2pSyncEngine
         private set
+    lateinit var trustedDeviceStore: TrustedDeviceStore
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -73,7 +77,12 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
         val p2pLocalStore = AndroidP2pLocalStore(
             this, mediaRepository, babyRepository, deleteLogStore
         )
-        p2pSyncEngine = P2pSyncEngine(p2pLocalStore)
+        trustedDeviceStore = FileTrustedDeviceStore(
+            java.io.File(filesDir, "sync/trusted_devices.json")
+        ) { error ->
+            android.util.Log.e("ShiGuangApp", "信任设备写盘失败", error)
+        }
+        p2pSyncEngine = P2pSyncEngine(p2pLocalStore, trustedDeviceStore)
 
         // 回填存量数据的 content_hash（老版本可能为 null，去重依赖该字段）；幂等，逐行跳过已有值
         applicationScope.launch {

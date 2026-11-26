@@ -51,7 +51,7 @@ ShiGuangApp (Application) ── 持有 Repository / SyncCoordinator 实例
   │   │                              #   MediaImportHelper/Deduplicator, MediaThumbnailHelper,
   │   │                              #   MotionPhotoParser, HeicMotionPhotoParser / HeicBoxReader
   │   ├── baidu/                     # 百度网盘同步：OAuth 授权、分块上传、Token 加密存储、DNS 重试
-  │   ├── p2p/                       # 面对面局域网同步：NSD 发现、TCP socket、帧协议、同步引擎
+  │   ├── p2p/                       # 面对面局域网同步：NSD 发现、TCP socket、协议 v2、信任设备白名单、同步引擎
   │   ├── sync/                      # 通用同步协调：SyncCoordinator / Merger、删除日志、快照、编解码
   │   ├── playback/                  # MotionPhotoDataSource（实况照片内嵌视频读取）
   │   └── share/                     # TimelinePosterRenderer（成长长图海报）
@@ -69,11 +69,11 @@ ShiGuangApp (Application) ── 持有 Repository / SyncCoordinator 实例
   │   ├── settings/                  # SettingsScreen/ViewModel（兼首启引导）、AvatarPickerScreen、
   │   │                              #   AvatarCropScreen/Processor/Geometry、AvatarPresets
   │   ├── sync/                      # BaiduSyncScreen/ViewModel
-  │   ├── p2p/                       # FaceToFaceSyncScreen/ViewModel
+  │   ├── p2p/                       # FaceToFaceSyncScreen/ViewModel（信任设备列表 / 免配对码）
   │   ├── share/                     # ShareTimelineScreen
   │   ├── upload/                    # 上传 ActionSheet
   │   └── navigation/                # AppNavigation (NavHost)
-  ├── widget/                        # 桌面成长小组件（4×2 / 4×1 / 2×2 / 2×2 纯图）
+  ├── widget/                        # 桌面成长小组件（4×2 / 4×1 / 2×2 / 2×2 纯图 / 4×2 第 N 天）
   └── util/                          # ShareHelper（统一分享 Intent）
 ```
 
@@ -108,7 +108,7 @@ ShiGuangApp (Application) ── 持有 Repository / SyncCoordinator 实例
 ### 同步机制
 - 两条通道共用 `SyncMerger` + `LocalSnapshotBuilder`，合并策略 = **LWW（按 `updatedAt`）+ `contentHash` 冲突裁决**；有未决冲突时不写远端索引。出生日期冲突按**日历日**比较（`SyncMerger.sameDay`，同一天毫秒不同不算冲突，配合设置页保存出生日期时归零到当天 00:00）
 - **百度网盘**（`SyncCoordinator` + `data/baidu/`）：授权码 OAuth（CustomTabs + `shiguang://baidu/oauth` 回调），token 存 `EncryptedSharedPreferences`；媒体分块(4MB)上传到 `/apps/拾光/latest/`。**不传播删除墓碑**（避免多设备下已删条目被另一台重新上传而"复活"）
-- **面对面局域网**（`data/p2p/`）：NSD/mDNS 发现（`_shiguang._tcp.`）+ 局域网 TCP socket，帧协议 + 配对码；单驱动模型，交换快照后镜像算计划，逐条拉取/推送，**完整传播删除**；同步媒体、宝宝信息与头像
+- **面对面局域网**（`data/p2p/`）：NSD/mDNS 发现（`_shiguang._tcp.`）+ 局域网 TCP socket，协议 v2；单驱动模型，交换快照后镜像算计划，逐条拉取/推送，**完整传播删除**；同步媒体、宝宝信息与头像。首次配对可勾选「信任此设备」，双方写入 `filesDir/sync/trusted_devices.json`，之后同一对设备免配对码，但仍保留每次「接受同步」人工确认；协议 v1 与 v2 不互通
 - 删除日志 `DeleteLogStore`：`uuid→deletedAt` 墓碑，原子写入，30 天 TTL
 
 ### UI / 设计
@@ -121,7 +121,8 @@ ShiGuangApp (Application) ── 持有 Repository / SyncCoordinator 实例
 - **深色模式已启用**：`ShiGuangTheme(darkTheme = isSystemInDarkTheme())`，`Color.kt` 里有完整 `Dark*` 令牌，改配色需同步深浅两套
 - 启动图标：`res/drawable/ic_launcher_shiguang`；宝宝头像预设：`avatar_preset_01..10`（`AvatarPresets`）
 - 自定义头像：相册选图后进入 `AvatarCropScreen` 正方形裁剪，支持拖动定位、双指缩放与 1–5 倍滑杆；显示仍统一圆形裁切
-- 桌面小组件：`widget/` 下 4×2、4×1、2×2 三尺寸成长卡（昵称 / 相对年龄 / 圆形头像 / 最近媒体缩略图），以及 2×2「拾光瞬间」纯图卡（无头像文字，仅最近照片或视频首帧；最新一条为音频时向前找最近视觉媒体）；数据变化经 `GrowthWidgetRefresher` 进程内直调刷新
+- 桌面小组件：`widget/` 下 4×2、4×1、2×2 三尺寸成长卡（昵称 / 相对年龄 / 圆形头像 / 最近媒体缩略图），以及 2×2「拾光瞬间」纯图卡（无头像文字，仅最近照片或视频首帧；最新一条为音频时向前找最近视觉媒体）、4×2「第 N 天」照片封面卡（出生日算第 1 天，叠加头像 / 年龄 / 日期与超大天数，出生前显示「距离见面还有 N 天」）；数据变化经 `GrowthWidgetRefresher` 进程内直调刷新
+- RemoteViews 布局只能使用受支持的控件（`FrameLayout` / `LinearLayout` / `ImageView` / `TextView` 等），**禁止使用 `<View>` / `Space`**，否则桌面加载会报 `Class not allowed to be inflated`；遮罩与边框用 `ImageView`，占位与间隔用 `TextView`
 
 ### 已知问题
 - **单元测试必须在无中文路径下运行**：项目路径含中文（拾光）会使 Gradle 测试 worker

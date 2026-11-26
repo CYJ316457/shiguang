@@ -41,7 +41,11 @@ class WidgetSnapshotBuilder(
             relativeAge = relativeAge,
             todayLabel = todayLabel,
             avatarUri = baby.avatarUri?.takeIf { it.isNotBlank() },
-            latestMedia = latest
+            latestMedia = latest,
+            dayNumber = CalculateRelativeTimeUseCase.calculateDeltaDays(
+                now,
+                baby.birthDate
+            ) + 1
         )
     }
 

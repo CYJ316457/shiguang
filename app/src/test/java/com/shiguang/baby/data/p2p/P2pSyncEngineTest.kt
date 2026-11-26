@@ -5,6 +5,7 @@ import com.shiguang.baby.domain.sync.LocalSyncSnapshot
 import com.shiguang.baby.domain.sync.SyncBaby
 import com.shiguang.baby.domain.sync.SyncConflict
 import com.shiguang.baby.domain.sync.SyncMediaEntry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -15,6 +16,7 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class P2pSyncEngineTest {
@@ -88,22 +90,119 @@ class P2pSyncEngineTest {
         return P2pConnection(aIn, aOut) to P2pConnection(bIn, bOut)
     }
 
+    private class MemoryTrustStore(
+        private val failWrites: Boolean = false
+    ) : TrustedDeviceStore {
+        private val devices = linkedMapOf<String, TrustedDevice>()
+
+        override fun all(): List<TrustedDevice> =
+            devices.values.sortedWith(compareByDescending<TrustedDevice> { it.lastSeenAt }.thenBy { it.deviceId })
+
+        override fun find(deviceId: String): TrustedDevice? = devices[deviceId.trim().lowercase()]
+
+        override fun isTrusted(deviceId: String): Boolean = find(deviceId) != null
+
+        override fun trust(deviceId: String, displayName: String, now: Long): Boolean {
+            if (failWrites) return false
+            val id = deviceId.trim().lowercase()
+            if (id.isBlank() || id == "unknown") return false
+            val existing = devices[id]
+            devices[id] = TrustedDevice(id, displayName, existing?.trustedAt ?: now, now)
+            return true
+        }
+
+        override fun touch(deviceId: String, displayName: String, now: Long): Boolean {
+            if (failWrites) return false
+            val id = deviceId.trim().lowercase()
+            val existing = devices[id] ?: return false
+            devices[id] = existing.copy(displayName = displayName, lastSeenAt = now)
+            return true
+        }
+
+        override fun remove(deviceId: String): Boolean {
+            devices.remove(deviceId.trim().lowercase())
+            return true
+        }
+    }
+
+    private data class SessionOutcome(
+        val initiator: P2pProgress,
+        val responder: P2pProgress,
+        val initiatorTrust: MemoryTrustStore,
+        val responderTrust: MemoryTrustStore,
+        val pairCodeRequestCount: Int,
+        val wasTrusted: Boolean,
+        val responderPairCode: String?
+    )
+
     private fun runSession(
         initiatorStore: P2pLocalStore,
         responderStore: P2pLocalStore,
-        expectedCode: String = "123456",
-        actualCode: String = "123456",
+        actualCode: String? = null,
         resolver: suspend (List<SyncConflict>) -> Map<String, String> = { emptyMap() }
-    ): Pair<P2pProgress, P2pProgress> = runBlocking {
+    ): Pair<P2pProgress, P2pProgress> {
+        val outcome = runSessionDetailed(
+            initiatorStore = initiatorStore,
+            responderStore = responderStore,
+            codeFor = { generated -> actualCode ?: generated },
+            resolver = resolver
+        )
+        return outcome.initiator to outcome.responder
+    }
+
+    private fun runSessionDetailed(
+        initiatorStore: P2pLocalStore,
+        responderStore: P2pLocalStore,
+        initiatorTrust: MemoryTrustStore = MemoryTrustStore(),
+        responderTrust: MemoryTrustStore = MemoryTrustStore(),
+        trustRequested: Boolean = true,
+        codeFor: (String) -> String = { it },
+        resolver: suspend (List<SyncConflict>) -> Map<String, String> = { emptyMap() }
+    ): SessionOutcome = runBlocking {
         val (iConn, rConn) = pipePair()
-        val iEngine = P2pSyncEngine(initiatorStore)
-        val rEngine = P2pSyncEngine(responderStore)
+        val iEngine = P2pSyncEngine(initiatorStore, initiatorTrust)
+        val rEngine = P2pSyncEngine(responderStore, responderTrust)
+        val generatedCode = CompletableDeferred<String>()
+        var requestCount = 0
+        var wasTrusted = false
+        var responderPairCode: String? = null
         val rJob = async(Dispatchers.IO) {
-            rEngine.runResponder(rConn, expectedCode, "R-Device", "r-id")
+            val hello = rEngine.readHello(rConn)
+            rEngine.runResponder(
+                conn = rConn,
+                hello = hello,
+                deviceName = "R-Device",
+                deviceId = "r-id",
+                trustRequested = trustRequested,
+                onPairCode = {
+                    responderPairCode = it
+                    generatedCode.complete(it)
+                },
+                onAuthorized = {}
+            )
         }
-        val iResult = iEngine.runInitiator(iConn, actualCode, "I-Device", "i-id", resolver)
+        val iResult = iEngine.runInitiator(
+            conn = iConn,
+            deviceName = "I-Device",
+            deviceId = "i-id",
+            requestPairCode = { request ->
+                requestCount++
+                wasTrusted = request.wasTrusted
+                codeFor(generatedCode.await())
+            },
+            onAuthorized = {},
+            resolveConflicts = resolver
+        )
         val rResult = rJob.await()
-        iResult to rResult
+        SessionOutcome(
+            initiator = iResult,
+            responder = rResult,
+            initiatorTrust = initiatorTrust,
+            responderTrust = responderTrust,
+            pairCodeRequestCount = requestCount,
+            wasTrusted = wasTrusted,
+            responderPairCode = responderPairCode
+        )
     }
 
     @Test
@@ -131,7 +230,7 @@ class P2pSyncEngineTest {
 
     @Test
     fun `配对码错误双方失败`() {
-        val (iRes, rRes) = runSession(FakeStore(), FakeStore(), expectedCode = "111111", actualCode = "999999")
+        val (iRes, rRes) = runSession(FakeStore(), FakeStore(), actualCode = "999999")
         assertTrue(iRes is P2pProgress.Failed && rRes is P2pProgress.Failed)
     }
 
@@ -266,30 +365,121 @@ class P2pSyncEngineTest {
     }
 
     @Test
-    fun `配对成功触发onPaired回调`() = runBlocking {
-        val (iConn, rConn) = pipePair()
-        val rEngine = P2pSyncEngine(FakeStore())
-        var paired = 0
-        val rJob = async(Dispatchers.IO) {
-            rEngine.runResponder(rConn, "123456", "R-Device", "r-id") { paired++ }
-        }
-        val iResult = P2pSyncEngine(FakeStore()).runInitiator(iConn, "123456", "I-Device", "i-id") { emptyMap() }
-        val rResult = rJob.await()
-        assertTrue(iResult is P2pProgress.Done && rResult is P2pProgress.Done)
-        assertEquals(1, paired)
+    fun `首次配对勾选信任后双方都保存对方`() {
+        val outcome = runSessionDetailed(FakeStore(), FakeStore(), trustRequested = true)
+        assertTrue(outcome.initiator is P2pProgress.Done && outcome.responder is P2pProgress.Done)
+        assertEquals(1, outcome.pairCodeRequestCount)
+        assertTrue(outcome.initiatorTrust.isTrusted("r-id"))
+        assertTrue(outcome.responderTrust.isTrusted("i-id"))
     }
 
     @Test
-    fun `配对码错误不触发onPaired回调`() = runBlocking {
+    fun `首次配对不勾选信任双方都不保存`() {
+        val outcome = runSessionDetailed(FakeStore(), FakeStore(), trustRequested = false)
+        assertTrue(outcome.initiator is P2pProgress.Done && outcome.responder is P2pProgress.Done)
+        assertEquals(1, outcome.pairCodeRequestCount)
+        assertTrue(outcome.initiatorTrust.all().isEmpty())
+        assertTrue(outcome.responderTrust.all().isEmpty())
+    }
+
+    @Test
+    fun `已信任设备免配对码但仍完成同步`() {
+        val iTrust = MemoryTrustStore().apply { trust("r-id", "R-Device", now = 1L) }
+        val rTrust = MemoryTrustStore().apply { trust("i-id", "I-Device", now = 1L) }
+        val outcome = runSessionDetailed(
+            FakeStore(), FakeStore(), initiatorTrust = iTrust, responderTrust = rTrust
+        )
+        assertTrue(outcome.initiator is P2pProgress.Done && outcome.responder is P2pProgress.Done)
+        assertEquals(0, outcome.pairCodeRequestCount)
+        assertNull(outcome.responderPairCode)
+        assertTrue(iTrust.isTrusted("r-id"))
+        assertTrue(rTrust.isTrusted("i-id"))
+    }
+
+    @Test
+    fun `撤销信任触发配对码并要求重新配对`() {
+        val iTrust = MemoryTrustStore().apply { trust("r-id", "R-Device", now = 1L) }
+        val rTrust = MemoryTrustStore()
+        val outcome = runSessionDetailed(
+            FakeStore(), FakeStore(), initiatorTrust = iTrust, responderTrust = rTrust,
+            trustRequested = true
+        )
+        assertTrue(outcome.initiator is P2pProgress.Done && outcome.responder is P2pProgress.Done)
+        assertEquals(1, outcome.pairCodeRequestCount)
+        assertTrue(outcome.wasTrusted)
+        assertTrue(iTrust.isTrusted("r-id"))
+        assertTrue(rTrust.isTrusted("i-id"))
+    }
+
+    @Test
+    fun `配对码错误双方失败且不写信任`() {
+        val outcome = runSessionDetailed(
+            FakeStore(), FakeStore(),
+            trustRequested = true,
+            codeFor = { generated -> if (generated == "999999") "000000" else "999999" }
+        )
+        assertTrue(outcome.initiator is P2pProgress.Failed && outcome.responder is P2pProgress.Failed)
+        assertTrue(outcome.initiatorTrust.all().isEmpty())
+        assertTrue(outcome.responderTrust.all().isEmpty())
+    }
+
+    @Test
+    fun `信任写失败仍完成同步但不建立信任`() {
+        val iTrust = MemoryTrustStore()
+        val rTrust = MemoryTrustStore(failWrites = true)
+        val outcome = runSessionDetailed(
+            FakeStore(), FakeStore(), initiatorTrust = iTrust, responderTrust = rTrust,
+            trustRequested = true
+        )
+        assertTrue(outcome.initiator is P2pProgress.Done && outcome.responder is P2pProgress.Done)
+        assertTrue(iTrust.all().isEmpty())
+        assertTrue(rTrust.all().isEmpty())
+    }
+
+    @Test
+    fun `拒绝同步时发起方收到明确错误且不写信任`() = runBlocking {
         val (iConn, rConn) = pipePair()
-        val rEngine = P2pSyncEngine(FakeStore())
-        var paired = 0
+        val iTrust = MemoryTrustStore()
+        val rTrust = MemoryTrustStore()
+        val iEngine = P2pSyncEngine(FakeStore(), iTrust)
+        val rEngine = P2pSyncEngine(FakeStore(), rTrust)
         val rJob = async(Dispatchers.IO) {
-            rEngine.runResponder(rConn, "123456", "R-Device", "r-id") { paired++ }
+            rEngine.readHello(rConn)
+            rEngine.reject(rConn)
         }
-        val iResult = P2pSyncEngine(FakeStore()).runInitiator(iConn, "999999", "I-Device", "i-id") { emptyMap() }
-        val rResult = rJob.await()
-        assertTrue(iResult is P2pProgress.Failed && rResult is P2pProgress.Failed)
-        assertEquals(0, paired)
+        val iResult = iEngine.runInitiator(
+            conn = iConn,
+            deviceName = "I-Device",
+            deviceId = "i-id",
+            requestPairCode = { "123456" },
+            onAuthorized = {},
+            resolveConflicts = { emptyMap() }
+        )
+        rJob.await()
+        assertTrue(iResult is P2pProgress.Failed)
+        assertEquals("对方拒绝同步", (iResult as P2pProgress.Failed).message)
+        assertTrue(iTrust.all().isEmpty())
+        assertTrue(rTrust.all().isEmpty())
+    }
+
+    @Test
+    fun `协议版本不一致时读 Hello 拒绝并回错误`() = runBlocking {
+        val (peerConn, responderConn) = pipePair()
+        val responderEngine = P2pSyncEngine(FakeStore(), MemoryTrustStore())
+        val peerJob = async(Dispatchers.IO) {
+            peerConn.sendText(
+                P2pProtocol.encode(P2pMessage.Hello(P2P_PROTOCOL_VERSION - 1, "Old", "old-id"))
+            )
+            P2pProtocol.decode(peerConn.receiveText()!!)
+        }
+        var failure: Throwable? = null
+        try {
+            responderEngine.readHello(responderConn)
+        } catch (e: Throwable) {
+            failure = e
+        }
+        assertTrue(failure is P2pProtocolException)
+        val reply = peerJob.await()
+        assertTrue(reply is P2pMessage.Err && reply.code == P2pProtocol.ERR_VERSION)
     }
 }

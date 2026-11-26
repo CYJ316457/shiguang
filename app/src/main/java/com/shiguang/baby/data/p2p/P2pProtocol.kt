@@ -5,7 +5,7 @@ import com.shiguang.baby.domain.p2p.AvatarMeta
 import org.json.JSONArray
 import org.json.JSONObject
 
-const val P2P_PROTOCOL_VERSION = 1
+const val P2P_PROTOCOL_VERSION = 2
 
 /**
  * 会话层消息模型。各字段可直接用位置参数构造；[t] 为派生 getter（消息类型名），
@@ -17,10 +17,24 @@ sealed class P2pMessage {
     data class Hello(
         val protocolVersion: Int,
         val deviceName: String,
-        val deviceId: String,
-        val pairCode: String
+        val deviceId: String
     ) : P2pMessage() {
         override val t: String get() = "Hello"
+    }
+
+    /** 被连接方：本次未信任该设备，需要发起方提交配对码。 */
+    data class PairCodeRequired(
+        val protocolVersion: Int,
+        val deviceName: String,
+        val deviceId: String
+    ) : P2pMessage() {
+        override val t: String get() = "PairCodeRequired"
+    }
+
+    data class PairCodeProof(
+        val pairCode: String
+    ) : P2pMessage() {
+        override val t: String get() = "PairCodeProof"
     }
 
     data class HelloAck(
@@ -32,7 +46,9 @@ sealed class P2pMessage {
         val deleteLogJson: String,
         val dirtyUuids: List<String>,
         val avatarMetaJson: String?,
-        val freeBytes: Long
+        val freeBytes: Long,
+        /** 仅被连接方的首份 HelloAck 有意义：已成功把发起方写入信任列表。 */
+        val trustGranted: Boolean = false
     ) : P2pMessage() {
         override val t: String get() = "HelloAck"
     }
@@ -111,6 +127,8 @@ object P2pProtocol {
     const val KEEP_PEER = "PEER"
     const val ERR_VERSION = 1
     const val ERR_PAIR_CODE = 2
+    const val ERR_REJECTED = 3
+    const val ERR_PROTOCOL = 4
 
     fun encode(msg: P2pMessage): String {
         val o = JSONObject()
@@ -120,8 +138,13 @@ object P2pProtocol {
                 o.put("protocolVersion", msg.protocolVersion)
                 o.put("deviceName", msg.deviceName)
                 o.put("deviceId", msg.deviceId)
-                o.put("pairCode", msg.pairCode)
             }
+            is P2pMessage.PairCodeRequired -> {
+                o.put("protocolVersion", msg.protocolVersion)
+                o.put("deviceName", msg.deviceName)
+                o.put("deviceId", msg.deviceId)
+            }
+            is P2pMessage.PairCodeProof -> o.put("pairCode", msg.pairCode)
             is P2pMessage.HelloAck -> {
                 o.put("protocolVersion", msg.protocolVersion)
                 o.put("deviceName", msg.deviceName)
@@ -132,6 +155,7 @@ object P2pProtocol {
                 o.put("dirtyUuids", JSONArray(msg.dirtyUuids))
                 o.put("avatarMetaJson", msg.avatarMetaJson ?: JSONObject.NULL)
                 o.put("freeBytes", msg.freeBytes)
+                o.put("trustGranted", msg.trustGranted)
             }
             is P2pMessage.FileRequest -> o.put("uuids", JSONArray(msg.uuids))
             is P2pMessage.FileMeta -> {
@@ -177,9 +201,14 @@ object P2pProtocol {
             "Hello" -> P2pMessage.Hello(
                 protocolVersion = o.optInt("protocolVersion", 0),
                 deviceName = o.optString("deviceName"),
-                deviceId = o.optString("deviceId"),
-                pairCode = o.optString("pairCode")
+                deviceId = o.optString("deviceId")
             )
+            "PairCodeRequired" -> P2pMessage.PairCodeRequired(
+                protocolVersion = o.optInt("protocolVersion", 0),
+                deviceName = o.optString("deviceName"),
+                deviceId = o.optString("deviceId")
+            )
+            "PairCodeProof" -> P2pMessage.PairCodeProof(pairCode = o.optString("pairCode"))
             "HelloAck" -> P2pMessage.HelloAck(
                 protocolVersion = o.optInt("protocolVersion", 0),
                 deviceName = o.optString("deviceName"),
@@ -191,7 +220,8 @@ object P2pProtocol {
                     (0 until arr.length()).map { arr.optString(it) }
                 } ?: emptyList(),
                 avatarMetaJson = o.optStringOrNull("avatarMetaJson"),
-                freeBytes = o.optLong("freeBytes", 0L)
+                freeBytes = o.optLong("freeBytes", 0L),
+                trustGranted = o.optBoolean("trustGranted", false)
             )
             "FileRequest" -> P2pMessage.FileRequest(
                 uuids = o.optJSONArray("uuids")?.let { arr ->

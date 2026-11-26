@@ -56,6 +56,8 @@ class P2pConnection(
     }
 
     companion object {
+        /** 被连接方读取 Hello 的超时：新版发起方建连后立即发送，10 秒足够。 */
+        const val HELLO_TIMEOUT_MS = 10_000
         /** 握手/配对阶段读超时：覆盖用户输入配对码的等待窗口。 */
         const val HANDSHAKE_TIMEOUT_MS = 180_000
         /** 会话阶段帧间读超时。 */

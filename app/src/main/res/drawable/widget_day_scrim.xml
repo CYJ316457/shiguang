@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 上下双向压暗：保证顶部胶囊与底部超大天数在任意照片上都可读。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:centerColor="#5C2D1320"
+                android:endColor="#002D1320"
+                android:startColor="#C72D1320" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:endColor="#002D1320"
+                android:startColor="#662D1320" />
+        </shape>
+    </item>
+</layer-list>

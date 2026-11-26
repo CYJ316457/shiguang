@@ -3,7 +3,9 @@ package com.shiguang.baby.data.p2p
 import com.shiguang.baby.domain.p2p.AvatarMeta
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class P2pProtocolTest {
 
@@ -12,10 +14,37 @@ class P2pProtocolTest {
         val msg = P2pMessage.Hello(
             protocolVersion = P2P_PROTOCOL_VERSION,
             deviceName = "拾光·Pixel 9",
-            deviceId = "abc",
-            pairCode = "123456"
+            deviceId = "abc"
         )
         assertEquals(msg, P2pProtocol.decode(P2pProtocol.encode(msg)))
+        assertFalse(P2pProtocol.encode(msg).contains("pairCode"))
+    }
+
+    @Test
+    fun `PairCodeRequired与PairCodeProof往返`() {
+        val required = P2pMessage.PairCodeRequired(
+            protocolVersion = P2P_PROTOCOL_VERSION,
+            deviceName = "拾光·Pixel 9",
+            deviceId = "abc"
+        )
+        assertEquals(required, P2pProtocol.decode(P2pProtocol.encode(required)))
+        val proof = P2pMessage.PairCodeProof("123456")
+        assertEquals(proof, P2pProtocol.decode(P2pProtocol.encode(proof)))
+    }
+
+    @Test
+    fun `HelloAck信任标记往返与缺省值`() {
+        val msg = P2pMessage.HelloAck(
+            protocolVersion = P2P_PROTOCOL_VERSION, deviceName = "n", deviceId = "d",
+            babyJson = null, mediaIndexJson = "{}", deleteLogJson = "{}",
+            dirtyUuids = emptyList(), avatarMetaJson = null, freeBytes = 0L,
+            trustGranted = true
+        )
+        assertTrue((P2pProtocol.decode(P2pProtocol.encode(msg)) as P2pMessage.HelloAck).trustGranted)
+        val legacy = P2pProtocol.decode(
+            """{"t":"HelloAck","protocolVersion":2,"mediaIndexJson":"{}","deleteLogJson":"{}"}"""
+        ) as P2pMessage.HelloAck
+        assertFalse(legacy.trustGranted)
     }
 
     @Test

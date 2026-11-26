@@ -26,6 +26,7 @@ class WidgetSnapshotBuilderTest {
         assertEquals(WidgetState.UNCONFIGURED, result.state)
         assertEquals("拾光", result.babyName)
         assertNull(result.latestMedia)
+        assertNull(result.dayNumber)
     }
 
     @Test
@@ -42,6 +43,7 @@ class WidgetSnapshotBuilderTest {
         assertEquals("小满", result.babyName)
         assertEquals(baby.avatarUri, result.avatarUri)
         assertNull(result.latestMedia)
+        assertEquals(367, result.dayNumber)
     }
 
     @Test
@@ -78,5 +80,6 @@ class WidgetSnapshotBuilderTest {
         assertEquals("我的宝宝", result.babyName)
         assertEquals("出生日", result.relativeAge)
         assertNull(result.avatarUri)
+        assertEquals(1, result.dayNumber)
     }
 }
