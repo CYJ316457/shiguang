@@ -1,5 +1,14 @@
 package com.shiguang.baby.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import com.shiguang.baby.ui.theme.ShiGuangMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -267,9 +276,18 @@ fun HomeScreen(
             )
         },
         bottomBar = {
-            if (uiState.selectionMode) {
+            AnimatedVisibility(
+                visible = uiState.selectionMode,
+                enter = fadeIn(tween(ShiGuangMotion.BottomBarEnterMillis)) +
+                    slideInVertically(tween(ShiGuangMotion.BottomBarEnterMillis)) { it } +
+                    expandVertically(tween(ShiGuangMotion.BottomBarEnterMillis), expandFrom = Alignment.Bottom),
+                exit = fadeOut(tween(ShiGuangMotion.BottomBarExitMillis)) +
+                    slideOutVertically(tween(ShiGuangMotion.BottomBarExitMillis)) { it } +
+                    shrinkVertically(tween(ShiGuangMotion.BottomBarExitMillis), shrinkTowards = Alignment.Bottom)
+            ) {
                 SelectionBottomBar(
                     selectedCount = uiState.selectedIds.size,
+                    enabled = uiState.selectionMode,
                     onCancel = { viewModel.exitSelectionMode() },
                     onDelete = { viewModel.requestBatchDelete() }
                 )

@@ -1,5 +1,12 @@
 package com.shiguang.baby.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -43,6 +50,8 @@ import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.TimelineDensity
 import com.shiguang.baby.domain.usecase.CalculateRelativeTimeUseCase
 import com.shiguang.baby.ui.theme.Primary
+import com.shiguang.baby.ui.theme.ShiGuangMotion
+import com.shiguang.baby.ui.components.pressFeedback
 
 /** 时间轴左栏总宽：左侧圆点槽 + 右侧年龄文案 */
 val TimelineRailWidth = 104.dp
@@ -73,6 +82,12 @@ fun TimelineCard(
     isSelected: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    var pressed by remember(mediaItem.id) { mutableStateOf(false) }
+    val selectionBorder by animateColorAsState(
+        targetValue = if (selectionMode && isSelected) Primary else Color.Transparent,
+        animationSpec = tween(ShiGuangMotion.BadgeMillis),
+        label = "selection-border"
+    )
     // 不做进场动画：LazyColumn 回收复用时动画会反复触发，滚动时明显卡顿
     Column(
         modifier = modifier
@@ -104,38 +119,36 @@ fun TimelineCard(
                     }
                     .pointerInput(mediaItem.id, enableLongPress, selectionMode) {
                         detectTapGestures(
+                            onPress = {
+                                pressed = true
+                                try { tryAwaitRelease() } finally { pressed = false }
+                            },
                             onLongPress = if (enableLongPress) {
                                 { offset ->
+                                    pressed = false
                                     onLongPress(mediaItem.id, offset.x, offset.y)
                                 }
                             } else null,
                             onTap = { onClick() }
                         )
                     }
-                    .then(
-                        if (selectionMode && isSelected) {
-                            Modifier.border(
-                                width = 2.dp,
-                                color = Primary,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
             ) {
-                MediaCard(
-                    mediaItem = mediaItem,
-                    density = density,
-                    showRelativeDescription = false
-                )
+                // 缩放内层，外层手势区域和菜单锚点不随动画变化。
+                Box(
+                    Modifier.fillMaxWidth()
+                        .pressFeedback(pressed && enableLongPress, ShiGuangMotion.MediaPressedScale)
+                        .border(2.dp, selectionBorder, RoundedCornerShape(16.dp))
+                ) {
+                    MediaCard(
+                        mediaItem = mediaItem,
+                        density = density,
+                        showRelativeDescription = false
+                    )
 
-                if (selectionMode) {
-                    SelectionCheckBadge(
+                    SelectionBadge(
+                        visible = selectionMode,
                         selected = isSelected,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
+                        modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                     )
                 }
 
@@ -261,25 +274,49 @@ fun TimelineRailLabel(
 }
 
 @Composable
+fun SelectionBadge(visible: Boolean, selected: Boolean, modifier: Modifier = Modifier) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(ShiGuangMotion.BadgeMillis)),
+        exit = fadeOut(tween(ShiGuangMotion.BadgeMillis)),
+        modifier = modifier
+    ) {
+        SelectionCheckBadge(selected = selected)
+    }
+}
+
+@Composable
 fun SelectionCheckBadge(
     selected: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val fillColor by animateColorAsState(
+        if (selected) Primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+        tween(ShiGuangMotion.BadgeMillis), label = "selection-fill"
+    )
+    val borderColor by animateColorAsState(
+        if (selected) Primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+        tween(ShiGuangMotion.BadgeMillis), label = "selection-outline"
+    )
     Box(
         modifier = modifier
             .size(22.dp)
             .clip(CircleShape)
-            .background(
-                if (selected) Primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
-            )
+            .background(fillColor)
             .border(
                 width = 1.5.dp,
-                color = if (selected) Primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                color = borderColor,
                 shape = CircleShape
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (selected) {
+        AnimatedVisibility(
+            visible = selected,
+            enter = fadeIn(tween(ShiGuangMotion.BadgeMillis)) +
+                scaleIn(tween(ShiGuangMotion.BadgeMillis), initialScale = 0.85f),
+            exit = fadeOut(tween(ShiGuangMotion.BadgeMillis)) +
+                scaleOut(tween(ShiGuangMotion.BadgeMillis), targetScale = 0.85f)
+        ) {
             Text(
                 text = "✓",
                 color = Color.White,

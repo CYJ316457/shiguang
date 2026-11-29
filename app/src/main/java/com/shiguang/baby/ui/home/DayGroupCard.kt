@@ -48,6 +48,8 @@ import com.shiguang.baby.ui.components.ActionIcon
 import com.shiguang.baby.ui.components.ActionIcons
 import com.shiguang.baby.ui.components.MediaTypeIcon
 import com.shiguang.baby.ui.theme.Primary
+import com.shiguang.baby.ui.theme.ShiGuangMotion
+import com.shiguang.baby.ui.components.pressFeedback
 
 private const val GRID_COLUMNS = 4
 private const val GRID_MAX_CELLS = 8
@@ -192,67 +194,77 @@ private fun MediaThumb(
 ) {
     val localDensity = LocalDensity.current
     var parentHeightPx by remember { mutableStateOf(0f) }
+    var pressed by remember(item.id) { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
             .onGloballyPositioned { parentHeightPx = it.size.height.toFloat() }
             .pointerInput(item.id, enableLongPress, selectionMode) {
                 detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        try { tryAwaitRelease() } finally { pressed = false }
+                    },
                     onLongPress = if (enableLongPress) {
-                        { offset -> onLongPress(item.id, offset.x, offset.y) }
+                        { offset ->
+                            pressed = false
+                            onLongPress(item.id, offset.x, offset.y)
+                        }
                     } else null,
                     onTap = { onClick() }
                 )
             }
     ) {
-        when (item.mediaType) {
-            MediaType.PHOTO, MediaType.VIDEO -> {
-                // 宫格缩略图边长约 1/4 屏宽，限制解码尺寸即可
-                AsyncImage(
-                    model = rememberMediaThumbnailModel(
-                        mediaItem = item,
-                        displayHeight = 96.dp,
-                        widthMultiplier = 1f
-                    ),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-                if (item.mediaType == MediaType.VIDEO) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(22.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        ActionIcon(
-                            iconRes = ActionIcons.play,
-                            contentDescription = "播放视频",
-                            modifier = Modifier.size(26.dp)
+        Box(
+            Modifier.fillMaxSize()
+                .pressFeedback(pressed && enableLongPress, ShiGuangMotion.MediaPressedScale)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            when (item.mediaType) {
+                MediaType.PHOTO, MediaType.VIDEO -> {
+                    // 宫格缩略图边长约 1/4 屏宽，限制解码尺寸即可
+                    AsyncImage(
+                        model = rememberMediaThumbnailModel(
+                            mediaItem = item,
+                            displayHeight = 96.dp,
+                            widthMultiplier = 1f
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                    if (item.mediaType == MediaType.VIDEO) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(22.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ActionIcon(
+                                iconRes = ActionIcons.play,
+                                contentDescription = "播放视频",
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                }
+                MediaType.AUDIO -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        MediaTypeIcon(
+                            mediaType = MediaType.AUDIO,
+                            modifier = Modifier.size(32.dp),
+                            contentDescription = "音频"
                         )
                     }
                 }
             }
-            MediaType.AUDIO -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    MediaTypeIcon(
-                        mediaType = MediaType.AUDIO,
-                        modifier = Modifier.size(32.dp),
-                        contentDescription = "音频"
-                    )
-                }
-            }
-        }
 
-        if (selectionMode) {
-            SelectionCheckBadge(
+            SelectionBadge(
+                visible = selectionMode,
                 selected = isSelected,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(4.dp)
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
             )
         }
 
@@ -310,27 +322,40 @@ private fun MoreThumb(
     moreCount: Int,
     onClick: () -> Unit
 ) {
+    var pressed by remember(moreCount) { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Primary.copy(alpha = 0.12f))
             .pointerInput(moreCount) {
-                detectTapGestures(onTap = { onClick() })
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        try { tryAwaitRelease() } finally { pressed = false }
+                    },
+                    onTap = { onClick() }
+                )
             },
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "更多",
-                style = MaterialTheme.typography.labelMedium,
-                color = Primary
-            )
-            Text(
-                text = "+$moreCount",
-                style = MaterialTheme.typography.titleSmall,
-                color = Primary
-            )
+        Box(
+            Modifier.fillMaxSize()
+                .pressFeedback(pressed, ShiGuangMotion.MediaPressedScale)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "更多",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Primary
+                )
+                Text(
+                    text = "+$moreCount",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Primary
+                )
+            }
         }
     }
 }

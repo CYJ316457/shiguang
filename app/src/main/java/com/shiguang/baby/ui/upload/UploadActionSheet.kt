@@ -1,5 +1,10 @@
 package com.shiguang.baby.ui.upload
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.LocalIndication
+import com.shiguang.baby.ui.components.pressFeedback
+import com.shiguang.baby.ui.theme.ShiGuangMotion
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
@@ -347,17 +352,19 @@ fun UploadActionSheet(
 
 @Composable
 private fun UploadOption(@DrawableRes iconRes: Int, label: String, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start
     ) {
         MediaIcon(
             iconRes,
-            Modifier.size(28.dp),
+            Modifier.size(28.dp).pressFeedback(pressed, ShiGuangMotion.IconPressedScale),
             contentDescription = null
         )
         Spacer(modifier = Modifier.size(12.dp))

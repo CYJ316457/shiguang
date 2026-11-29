@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.shiguang.baby.ui.theme.Primary
+import com.shiguang.baby.ui.components.SelectionCount
 
 @Composable
 fun MediaTypeFilterBar(
@@ -141,6 +143,7 @@ fun SelectionBottomBar(
     selectedCount: Int,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -152,22 +155,23 @@ fun SelectionBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 12.dp)
                 .padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onCancel) {
+            TextButton(onClick = onCancel, enabled = enabled) {
                 Text("取消")
             }
-            Text(
-                text = "已选 $selectedCount 项",
+            SelectionCount(
+                count = selectedCount,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Button(
                 onClick = onDelete,
-                enabled = selectedCount > 0,
+                enabled = enabled && selectedCount > 0,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError,

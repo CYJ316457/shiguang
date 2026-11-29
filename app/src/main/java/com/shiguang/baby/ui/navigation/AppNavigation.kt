@@ -1,11 +1,21 @@
 package com.shiguang.baby.ui.navigation
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -19,6 +29,7 @@ import com.shiguang.baby.ui.settings.SettingsScreen
 import com.shiguang.baby.ui.settings.SettingsViewModel
 import com.shiguang.baby.ui.share.ShareTimelineScreen
 import com.shiguang.baby.ui.sync.BaiduSyncScreen
+import com.shiguang.baby.ui.theme.ShiGuangMotion
 
 object Routes {
     const val HOME = "home"
@@ -62,7 +73,11 @@ fun AppNavigation() {
 
     NavHost(
         navController = navController,
-        startDestination = Routes.HOME
+        startDestination = Routes.HOME,
+        enterTransition = { pageEnter(returning = false) },
+        exitTransition = { pageExit(returning = false) },
+        popEnterTransition = { pageEnter(returning = true) },
+        popExitTransition = { pageExit(returning = true) }
     ) {
         composable(Routes.HOME) {
             HomeScreen(
@@ -145,5 +160,30 @@ fun AppNavigation() {
         composable(Routes.FACE_TO_FACE) {
             FaceToFaceSyncScreen(onBack = { navController.popBackStack() })
         }
+    }
+}
+
+/** 同一次导航的两端共用判断，避免预览淡入时首页仍横向移动。 */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.fadeDuration(): Int? {
+    val from = initialState.destination.route
+    val to = targetState.destination.route
+    return when {
+        from == Routes.ONBOARDING || to == Routes.ONBOARDING -> ShiGuangMotion.OnboardingMillis
+        from == Routes.PREVIEW || to == Routes.PREVIEW -> ShiGuangMotion.PreviewMillis
+        else -> null
+    }
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(returning: Boolean): EnterTransition {
+    fadeDuration()?.let { return fadeIn(tween(it)) }
+    return slideInHorizontally(tween(ShiGuangMotion.NavigationMillis, easing = FastOutSlowInEasing)) {
+        if (returning) -it / 4 else it
+    }
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pageExit(returning: Boolean): ExitTransition {
+    fadeDuration()?.let { return fadeOut(tween(it)) }
+    return slideOutHorizontally(tween(ShiGuangMotion.NavigationMillis, easing = FastOutSlowInEasing)) {
+        if (returning) it else -it / 4
     }
 }
