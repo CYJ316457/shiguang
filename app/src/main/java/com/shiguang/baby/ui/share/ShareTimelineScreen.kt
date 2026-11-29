@@ -1,6 +1,11 @@
 package com.shiguang.baby.ui.share
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -48,9 +53,14 @@ import com.shiguang.baby.ShiGuangApp
 import com.shiguang.baby.data.share.TimelinePosterRenderer
 import com.shiguang.baby.domain.model.MediaItem
 import com.shiguang.baby.domain.model.MediaType
+import com.shiguang.baby.ui.components.MotionStage
 import com.shiguang.baby.ui.theme.Primary
+import com.shiguang.baby.ui.theme.ShiGuangMotion
 import com.shiguang.baby.util.ShareHelper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Calendar
 
@@ -70,13 +80,12 @@ fun ShareTimelineScreen(
 
     var range by remember { mutableStateOf(ShareRange.ALL) }
     var loading by remember { mutableStateOf(false) }
-    var posterFile by remember { mutableStateOf<File?>(null) }
-    var previewBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var poster by remember { mutableStateOf<PreparedPoster<Bitmap>?>(null) }
     var babyName by remember { mutableStateOf("我的宝宝") }
     var allMedia by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var birthDate by remember { mutableStateOf(System.currentTimeMillis()) }
 
-    val currentPoster by rememberUpdatedState(posterFile)
+    val currentPoster by rememberUpdatedState(poster?.file)
     DisposableEffect(Unit) {
         onDispose { currentPoster?.delete() }
     }
@@ -107,27 +116,32 @@ fun ShareTimelineScreen(
     }
 
     fun generate() {
+        if (loading) return
+        val media = filtered()
+        if (media.isEmpty()) {
+            scope.launch { snackbar.showSnackbar("暂无照片或视频可生成长图") }
+            return
+        }
+        loading = true
+        val input = TimelinePosterRenderer.PosterInput(babyName, birthDate, media)
         scope.launch {
-            val media = filtered()
-            if (media.isEmpty()) {
-                snackbar.showSnackbar("暂无照片或视频可生成长图")
-                return@launch
-            }
-            loading = true
             try {
-                val file = TimelinePosterRenderer.renderToCache(
-                    context,
-                    TimelinePosterRenderer.PosterInput(
-                        babyName = babyName,
-                        birthDate = birthDate,
-                        mediaItems = media
-                    )
+                val prepared = preparePoster(
+                    create = { TimelinePosterRenderer.renderToCache(context, input) },
+                    decode = { file ->
+                        withContext(Dispatchers.IO) {
+                            checkNotNull(decodePreview(file)) { "无法解码长图预览" }
+                        }
+                    }
                 )
-                posterFile?.delete() // 回收上一张临时文件
-                posterFile = file
-                previewBitmap = decodePreview(file) // 不手动 recycle：组合可能仍引用旧图，交 GC
-            } catch (e: Exception) {
-                snackbar.showSnackbar("生成失败：${e.message ?: "未知错误"}")
+                val previous = poster
+                poster = prepared
+                previous?.file?.delete()
+                // 不手动 recycle 位图：绘制可能仍引用上一帧，交由 GC 回收。
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                snackbar.showSnackbar("生成失败：${failure.message ?: "未知错误"}")
             } finally {
                 loading = false
             }
@@ -165,10 +179,13 @@ fun ShareTimelineScreen(
                     FilterChip(
                         selected = range == r,
                         onClick = {
-                            range = r
-                            posterFile = null
-                            previewBitmap = null
+                            if (!loading && range != r) {
+                                range = r
+                                poster?.file?.delete()
+                                poster = null
+                            }
                         },
+                        enabled = !loading,
                         label = { Text(r.label) }
                     )
                 }
@@ -183,38 +200,53 @@ fun ShareTimelineScreen(
                 Text(if (loading) "生成中…" else "生成长图")
             }
 
-            if (loading) {
-                Spacer(Modifier.height(24.dp))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Primary)
-                }
-            }
+            // 固定提示槽，避免生成状态切换时整张长图被上下推动。
+            PosterLoadingIndicator(loading)
 
-            previewBitmap?.let { bmp ->
-                Spacer(Modifier.height(16.dp))
-                Text("预览", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(8.dp))
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = "长图预览",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.FillWidth
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = {
-                        posterFile?.let {
-                            ShareHelper.shareCacheFile(context, it, "image/png", "分享成长长图")
-                        }
-                    },
+            poster?.let { result ->
+                MotionStage(
+                    stageKey = result,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    durationMillis = ShiGuangMotion.ResultMillis
                 ) {
-                    Text("分享长图")
+                    Text("预览", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(8.dp))
+                    Image(
+                        bitmap = result.preview.asImageBitmap(),
+                        contentDescription = "长图预览",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
+                        contentScale = ContentScale.FillWidth
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            if (!loading && poster === result) {
+                                ShareHelper.shareCacheFile(context, result.file, "image/png", "分享成长长图")
+                            }
+                        },
+                        enabled = !loading,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("分享长图")
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PosterLoadingIndicator(loading: Boolean) {
+    Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(
+            visible = loading,
+            enter = fadeIn(tween(ShiGuangMotion.BadgeMillis)),
+            exit = fadeOut(tween(ShiGuangMotion.BadgeMillis))
+        ) {
+            CircularProgressIndicator(color = Primary)
         }
     }
 }

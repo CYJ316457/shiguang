@@ -12,6 +12,9 @@ object ShiGuangMotion {
     const val NavigationMillis = 240
     const val PreviewMillis = 180
     const val OnboardingMillis = 150
+    const val ProgressMillis = 180
+    const val StageMillis = 180
+    const val ResultMillis = 200
     const val IconPressedScale = 0.95f
     const val MediaPressedScale = 0.98f
 }

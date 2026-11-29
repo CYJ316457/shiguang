@@ -31,7 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
+import com.shiguang.baby.ui.components.MotionProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -234,13 +234,9 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                val progress = if (uiState.importTotal > 0) {
-                    uiState.importCurrent.toFloat() / uiState.importTotal.toFloat()
-                } else {
-                    0f
-                }
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
+                MotionProgressIndicator(
+                    current = uiState.importCurrent,
+                    total = uiState.importTotal,
                     modifier = Modifier.fillMaxWidth(),
                     color = Primary,
                     trackColor = Primary.copy(alpha = 0.15f)

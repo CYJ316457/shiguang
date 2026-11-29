@@ -27,7 +27,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import com.shiguang.baby.ui.components.MotionProgressIndicator
+import com.shiguang.baby.ui.components.MotionStage
+import com.shiguang.baby.ui.components.CompletionFeedback
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -118,15 +120,19 @@ fun FaceToFaceSyncScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            when (state.phase) {
-                F2FPhase.Discovering -> DiscoveringContent(viewModel, state)
-                F2FPhase.Connecting -> ConnectingContent()
-                F2FPhase.AwaitingPeer -> AwaitingPeerContent(state)
-                F2FPhase.AwaitingAccept -> AwaitingAcceptContent(viewModel, state)
-                F2FPhase.Pairing -> PairingContent(viewModel, state)
-                F2FPhase.Syncing -> SyncingContent(state)
-                F2FPhase.Done -> DoneContent(viewModel, state, onBack)
-                F2FPhase.Failed -> FailedContent(viewModel, state)
+            MotionStage(stageKey = state.phase, modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    when (state.phase) {
+                        F2FPhase.Discovering -> DiscoveringContent(viewModel, state)
+                        F2FPhase.Connecting -> ConnectingContent()
+                        F2FPhase.AwaitingPeer -> AwaitingPeerContent(state)
+                        F2FPhase.AwaitingAccept -> AwaitingAcceptContent(viewModel, state)
+                        F2FPhase.Pairing -> PairingContent(viewModel, state)
+                        F2FPhase.Syncing -> SyncingContent(state)
+                        F2FPhase.Done -> DoneContent(viewModel, state, onBack)
+                        F2FPhase.Failed -> FailedContent(viewModel, state)
+                    }
+                }
             }
             if (state.phase == F2FPhase.Syncing) {
                 OutlinedButton(
@@ -380,18 +386,27 @@ private fun PairingContent(viewModel: FaceToFaceSyncViewModel, state: FaceToFace
 @Composable
 private fun SyncingContent(state: FaceToFaceUiState) {
     Spacer(modifier = Modifier.height(24.dp))
-    when (val p = state.progress) {
-        is P2pProgress.Exchanging -> Text("正在交换数据索引…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        is P2pProgress.Merging -> Text("正在比对…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        is P2pProgress.Transferring -> {
-            Text("${p.label} ${p.current}/${p.total}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LinearProgressIndicator(
-                progress = { if (p.total == 0) 1f else p.current.toFloat() / p.total },
-                modifier = Modifier.fillMaxWidth()
-            )
+    val p = state.progress
+    val direction = (p as? P2pProgress.Transferring)?.label
+    MotionStage(stageKey = p::class to direction, modifier = Modifier.fillMaxWidth()) {
+        when (p) {
+            is P2pProgress.Exchanging -> Text("正在交换数据索引…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            is P2pProgress.Merging -> Text("正在比对…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            is P2pProgress.Transferring -> {
+                Text(
+                    if (p.total > 0) "${p.label} ${p.current}/${p.total}" else "${p.label} 第 ${p.current} 项",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                MotionProgressIndicator(
+                    current = p.current,
+                    total = p.total,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            is P2pProgress.Conflicting -> Text("等待冲突处理…（剩余 ${p.pending}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> Text("同步中…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        is P2pProgress.Conflicting -> Text("等待冲突处理…（剩余 ${p.pending}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else -> Text("同步中…", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -402,7 +417,7 @@ private fun DoneContent(
     onBack: () -> Unit
 ) {
     Spacer(modifier = Modifier.height(24.dp))
-    Text("同步完成", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    CompletionFeedback("同步完成", style = MaterialTheme.typography.titleMedium)
     state.summary?.let {
         Text("上传 ${it.uploaded} · 下载 ${it.downloaded} · 删除 ${it.deleted} · 冲突 ${it.conflictCount}")
     }

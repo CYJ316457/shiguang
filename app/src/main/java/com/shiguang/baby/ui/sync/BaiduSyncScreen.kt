@@ -20,7 +20,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import com.shiguang.baby.ui.components.MotionProgressIndicator
+import com.shiguang.baby.ui.components.MotionStage
+import com.shiguang.baby.ui.components.CompletionFeedback
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -212,53 +214,55 @@ private fun BaiduSyncBody(
 
 @Composable
 private fun ProgressSection(progress: SyncProgress, isBusy: Boolean) {
-    when (progress) {
-        is SyncProgress.Uploading -> {
-            Text(
-                text = "上传中 " + progress.current + "/" + progress.total,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            val total = progress.total.coerceAtLeast(1)
-            LinearProgressIndicator(
-                progress = { progress.current.toFloat() / total },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        is SyncProgress.Downloading -> {
-            Text(
-                text = "下载中 " + progress.current + "/" + progress.total,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            val total = progress.total.coerceAtLeast(1)
-            LinearProgressIndicator(
-                progress = { progress.current.toFloat() / total },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        is SyncProgress.Comparing, is SyncProgress.WritingMeta, is SyncProgress.LoggingIn -> {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.size(8.dp))
-                val label = when (progress) {
-                    SyncProgress.Comparing -> "正在比对本地与网盘…"
-                    SyncProgress.WritingMeta -> "正在写入元数据…"
-                    SyncProgress.LoggingIn -> "登录中…"
-                    else -> "处理中…"
-                }
-                Text(text = label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    MotionStage(stageKey = progress::class, modifier = Modifier.fillMaxWidth()) {
+        when (progress) {
+            is SyncProgress.Uploading -> {
+                Text(
+                    text = "上传中 " + progress.current + "/" + progress.total,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                MotionProgressIndicator(
+                    current = progress.current,
+                    total = progress.total,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-        }
-        is SyncProgress.Completed -> {
-            Text(text = progress.message, color = MaterialTheme.colorScheme.primary)
-        }
-        is SyncProgress.Failed -> {
-            Text(text = progress.message, color = MaterialTheme.colorScheme.error)
-        }
-        SyncProgress.Idle -> {
-            if (isBusy) {
-                CircularProgressIndicator()
+            is SyncProgress.Downloading -> {
+                Text(
+                    text = "下载中 " + progress.current + "/" + progress.total,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                MotionProgressIndicator(
+                    current = progress.current,
+                    total = progress.total,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            is SyncProgress.Comparing, is SyncProgress.WritingMeta, is SyncProgress.LoggingIn -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.size(8.dp))
+                    val label = when (progress) {
+                        SyncProgress.Comparing -> "正在比对本地与网盘…"
+                        SyncProgress.WritingMeta -> "正在写入元数据…"
+                        SyncProgress.LoggingIn -> "登录中…"
+                        else -> "处理中…"
+                    }
+                    Text(text = label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            is SyncProgress.Completed -> {
+                CompletionFeedback(text = progress.message)
+            }
+            is SyncProgress.Failed -> {
+                Text(text = progress.message, color = MaterialTheme.colorScheme.error)
+            }
+            SyncProgress.Idle -> {
+                if (isBusy) {
+                    CircularProgressIndicator()
+                }
             }
         }
     }

@@ -1,12 +1,23 @@
 package com.shiguang.baby.ui.settings
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,9 +63,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.shiguang.baby.ui.components.pressFeedback
 import com.shiguang.baby.ui.theme.Primary
+import com.shiguang.baby.ui.theme.ShiGuangMotion
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -223,43 +237,65 @@ private fun AvatarPresetItem(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val borderColor by animateColorAsState(
+        if (selected) Primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+        tween(ShiGuangMotion.BadgeMillis), label = "avatar-border-color"
+    )
+    val borderWidth by animateDpAsState(
+        if (selected) 3.dp else 1.dp,
+        tween(ShiGuangMotion.BadgeMillis), label = "avatar-border-width"
+    )
     Box(
         modifier = Modifier
             .aspectRatio(1f)
             .clip(CircleShape)
-            .border(
-                width = if (selected) 3.dp else 1.dp,
-                color = if (selected) Primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                shape = CircleShape
-            )
-            .clickable(onClick = onClick),
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.RadioButton,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(id = resId),
-            contentDescription = "预选头像",
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(CircleShape),
-            contentScale = ContentScale.Crop
-        )
-        if (selected) {
-            Box(
+        Box(
+            modifier = Modifier.fillMaxSize()
+                .pressFeedback(pressed, ShiGuangMotion.IconPressedScale)
+                .border(borderWidth, borderColor, CircleShape)
+        ) {
+            Image(
+                painter = painterResource(id = resId),
+                contentDescription = "预选头像",
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(Primary)
-                    .border(1.5.dp, Color.White, CircleShape),
-                contentAlignment = Alignment.Center
+                    .fillMaxSize()
+                    .clip(CircleShape),
+                contentScale = ContentScale.Crop
+            )
+            AnimatedVisibility(
+                visible = selected,
+                enter = fadeIn(tween(ShiGuangMotion.BadgeMillis)) +
+                    scaleIn(tween(ShiGuangMotion.BadgeMillis), initialScale = 0.85f),
+                exit = fadeOut(tween(ShiGuangMotion.BadgeMillis)) +
+                    scaleOut(tween(ShiGuangMotion.BadgeMillis), targetScale = 0.85f),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = "已选",
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Primary)
+                        .border(1.5.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
         }
     }

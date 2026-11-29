@@ -22,7 +22,6 @@ import com.shiguang.baby.domain.usecase.CalculateRelativeTimeUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -208,11 +207,13 @@ object TimelinePosterRenderer {
 
         val dir = File(context.cacheDir, "share").apply { mkdirs() }
         val out = File(dir, "shiguang_poster_${System.currentTimeMillis()}.png")
-        FileOutputStream(out).use { fos ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 92, fos)
+        try {
+            writePosterFile(out) { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 92, stream)) { "长图编码失败" }
+            }
+        } finally {
+            bitmap.recycle()
         }
-        bitmap.recycle()
-        out
     }
 
     private fun typeLabel(type: MediaType): String = when (type) {
