@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Bundle
 import android.util.Log
 import com.shiguang.baby.ShiGuangApp
+import com.shiguang.baby.domain.model.MediaItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,9 +69,16 @@ abstract class BaseGrowthWidgetProvider : AppWidgetProvider() {
             } else {
                 app.mediaRepository::getLatestMediaItemOnce
             }
+            val loadRecentMedia: suspend (Int) -> List<MediaItem> =
+                if (variant == WidgetVariant.TWO_BY_TWO_POLAROID) {
+                    { limit -> app.mediaRepository.getRecentVisualMediaOnce(limit) }
+                } else {
+                    { _ -> emptyList() }
+                }
             val snapshot = WidgetSnapshotBuilder(
                 loadBabyInfo = app.babyRepository::getBabyInfoOnce,
-                loadLatestMedia = loadLatestMedia
+                loadLatestMedia = loadLatestMedia,
+                loadRecentMedia = loadRecentMedia
             ).build()
             val views = WidgetRemoteViewsRenderer(context.applicationContext).render(snapshot, variant)
             AppWidgetManager.getInstance(context).updateAppWidget(ids, views)

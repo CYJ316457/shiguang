@@ -140,6 +140,18 @@ android {
     }
 }
 
+// APK 输出命名: ShiGuang_<versionName>_<Debug|Release>.apk
+androidComponents {
+    onVariants { variant ->
+        val buildType = variant.name.replaceFirstChar { it.uppercase() }
+        val versionNameValue = "${versionMajor}.${versionMinor}.${versionPatch}"
+        variant.outputs.forEach { output ->
+            (output as com.android.build.api.variant.impl.VariantOutputImpl)
+                .outputFileName.set("ShiGuang_${versionNameValue}_${buildType}.apk")
+        }
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

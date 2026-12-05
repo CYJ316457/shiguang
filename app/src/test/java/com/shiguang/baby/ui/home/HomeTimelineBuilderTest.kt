@@ -12,6 +12,30 @@ import kotlin.test.assertIs
 
 class HomeTimelineBuilderTest {
     @Test
+    fun `同一本地自然日单张分组与拆回单张保持列表键`() {
+        val builder = HomeTimelineBuilder(ZoneId.of("Asia/Shanghai"))
+        val first = media(1, "2024-01-16T23:30:00Z")
+        val second = media(2, "2024-01-17T01:00:00Z")
+        val baby = baby("2024-01-15T12:00:00Z")
+        val single = builder.build(listOf(first), baby).timelineItems.first()
+        val grouped = builder.build(listOf(second, first), baby).timelineItems.first()
+        val remaining = builder.build(listOf(second), baby).timelineItems.first()
+        assertEquals("day_2024-01-17", single.stableKey)
+        assertEquals(single.stableKey, grouped.stableKey)
+        assertEquals(grouped.stableKey, remaining.stableKey)
+    }
+
+    @Test
+    fun `不同自然日及出生标记列表键唯一`() {
+        val rows = HomeTimelineBuilder(ZoneId.of("UTC")).build(
+            listOf(media(2, "2024-01-17T01:00:00Z"), media(1, "2024-01-16T23:30:00Z")),
+            baby("2024-01-17T00:00:00Z")
+        ).timelineItems
+        assertEquals(rows.size, rows.map { it.stableKey }.toSet().size)
+        assertEquals("birth_marker", rows.filterIsInstance<TimelineItem.BirthMarker>().single().stableKey)
+    }
+
+    @Test
     fun build_groupsAlreadyDescendingRowsAndPlacesBirthMarker() {
         val snapshot = HomeTimelineBuilder(ZoneId.of("UTC")).build(
             listOf(media(3, "2024-01-17T12:00:00Z"), media(2, "2024-01-17T09:00:00Z"), media(1, "2024-01-14T12:00:00Z")),

@@ -50,6 +50,7 @@ import com.shiguang.baby.ui.components.MediaTypeIcon
 import com.shiguang.baby.ui.theme.Primary
 import com.shiguang.baby.ui.theme.ShiGuangMotion
 import com.shiguang.baby.ui.components.pressFeedback
+import com.shiguang.baby.ui.components.snow.snowSurface
 
 private const val GRID_COLUMNS = 4
 private const val GRID_MAX_CELLS = 8
@@ -92,12 +93,13 @@ fun DayGroupCard(
             compact = density == TimelineDensity.COMPACT,
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(TimelineSnowClearance))
 
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = TimelineDotSlotWidth + 4.dp),
+                .padding(start = TimelineDotSlotWidth + 4.dp)
+                .snowSurface("group_${group.dayKey}", cornerRadius = 16.dp),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)

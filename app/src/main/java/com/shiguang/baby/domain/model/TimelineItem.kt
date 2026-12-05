@@ -4,11 +4,19 @@ package com.shiguang.baby.domain.model
  * 时间轴展示项 — 单条媒体 / 同日网格 / 出生标记
  */
 sealed class TimelineItem {
+    val stableKey: String
+        get() = when (this) {
+            is Media -> "day_$dayKey"
+            is DayGroup -> "day_$dayKey"
+            is BirthMarker -> "birth_marker"
+        }
+
     /** 单日仅 1 条时，保留完整大卡片 */
     data class Media(
         val mediaItem: MediaItem,
         val relativeDescription: String,
-        val deltaDays: Int
+        val deltaDays: Int,
+        val dayKey: String
     ) : TimelineItem()
 
     /**

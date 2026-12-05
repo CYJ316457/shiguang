@@ -121,7 +121,7 @@ ShiGuangApp (Application) ── 持有 Repository / SyncCoordinator 实例
 - **深色模式已启用**：`ShiGuangTheme(darkTheme = isSystemInDarkTheme())`，`Color.kt` 里有完整 `Dark*` 令牌，改配色需同步深浅两套
 - 启动图标：`res/drawable/ic_launcher_shiguang`；宝宝头像预设：`avatar_preset_01..10`（`AvatarPresets`）
 - 自定义头像：相册选图后进入 `AvatarCropScreen` 正方形裁剪，支持拖动定位、双指缩放与 1–5 倍滑杆；显示仍统一圆形裁切
-- 桌面小组件：`widget/` 下 4×2、4×1、2×2 三尺寸成长卡（昵称 / 相对年龄 / 圆形头像 / 最近媒体缩略图），以及 2×2「拾光瞬间」纯图卡（无头像文字，仅最近照片或视频首帧；最新一条为音频时向前找最近视觉媒体）、4×2「第 N 天」照片封面卡（出生日算第 1 天，叠加头像 / 年龄 / 日期与超大天数，出生前显示「距离见面还有 N 天」）；数据变化经 `GrowthWidgetRefresher` 进程内直调刷新
+- 桌面小组件：`widget/` 下 4×2、4×1、2×2 三尺寸成长卡（昵称 / 相对年龄 / 圆形头像 / 最近媒体缩略图），以及 2×2「拾光瞬间」纯图卡（无头像文字，仅最近照片或视频首帧；最新一条为音频时向前找最近视觉媒体）、4×2「第 N 天」照片封面卡（出生日算第 1 天，叠加头像 / 年龄 / 日期与超大天数，出生前显示「距离见面还有 N 天」）、2×2「萌趣拍立得」相纸卡（`ViewFlipper` 轮播最近 3 张照片/视频首帧，淡入淡出间隔 5s；底部相纸签区压印头像、昵称与相对年龄）；数据变化经 `GrowthWidgetRefresher` 进程内直调刷新
 - RemoteViews 布局只能使用受支持的控件（`FrameLayout` / `LinearLayout` / `ImageView` / `TextView` 等），**禁止使用 `<View>` / `Space`**，否则桌面加载会报 `Class not allowed to be inflated`；遮罩与边框用 `ImageView`，占位与间隔用 `TextView`
 
 ### 已知问题

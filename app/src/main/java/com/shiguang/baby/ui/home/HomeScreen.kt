@@ -2,6 +2,7 @@ package com.shiguang.baby.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
@@ -49,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +59,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.window.Dialog
@@ -65,6 +68,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shiguang.baby.domain.model.TimelineItem
 import com.shiguang.baby.domain.sync.HomeSyncDialog
 import com.shiguang.baby.ui.components.ShiGuangTopBar
+import com.shiguang.baby.ui.components.snow.SnowfallBox
 import com.shiguang.baby.ui.theme.Primary
 import com.shiguang.baby.ui.upload.UploadActionSheet
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -88,6 +92,16 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    val placementBlocked = listState.isScrollInProgress || uiState.isPinching || uiState.scrollToIndex != null
+    // snap 不能取消 Foundation 1.7 的在途动画。禁播时真正卸载节点，跨两个帧边界后再恢复位置追踪。
+    var placementTracking by remember(uiState.placementResetEpoch, placementBlocked) { mutableStateOf(false) }
+    LaunchedEffect(uiState.placementResetEpoch, placementBlocked) {
+        if (!placementBlocked) {
+            withFrameNanos { }
+            withFrameNanos { }
+            placementTracking = true
+        }
+    }
 
     // 当日媒体弹窗：点击「更多」格时记录 dayKey，非 null 时弹出
     var dayDialogKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -317,7 +331,7 @@ fun HomeScreen(
                                 .weight(1f)
                                 .fillMaxWidth()
                         ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
+                            SnowfallBox(modifier = Modifier.fillMaxSize()) {
                                 Canvas(Modifier.fillMaxSize()) {
                                     // 对齐圆点槽中心（TimelineDotSlotWidth / 2 + 列表 start padding）
                                     val x = (TimelineDotSlotWidth / 2).toPx() + 8.dp.toPx()
@@ -388,13 +402,7 @@ fun HomeScreen(
                                 ) {
                                     items(
                                         items = uiState.timelineItems,
-                                        key = { item ->
-                                            when (item) {
-                                                is TimelineItem.Media -> "media_${item.mediaItem.id}"
-                                                is TimelineItem.DayGroup -> "day_${item.dayKey}"
-                                                is TimelineItem.BirthMarker -> "birth_marker"
-                                            }
-                                        },
+                                        key = { item -> item.stableKey },
                                         // contentType 帮助 LazyColumn 复用同类型 slot，减少滚动时 measure/composition 开销
                                         contentType = { item ->
                                             when (item) {
@@ -404,9 +412,18 @@ fun HomeScreen(
                                             }
                                         }
                                     ) { item ->
+                                        val placement = if (!placementTracking || placementBlocked) Modifier else Modifier.animateItem(
+                                            fadeInSpec = null,
+                                            placementSpec = if (uiState.animateTimelinePlacement &&
+                                                !listState.isScrollInProgress && !uiState.isPinching &&
+                                                uiState.scrollToIndex == null
+                                            ) tween<IntOffset>(ShiGuangMotion.TimelinePlacementMillis) else snap<IntOffset>(),
+                                            fadeOutSpec = null
+                                        )
                                         when (item) {
                                             is TimelineItem.Media -> {
                                                 TimelineCard(
+                                                    modifier = placement,
                                                     mediaItem = item.mediaItem,
                                                     relativeDescription = item.relativeDescription,
                                                     longPressedMediaId = uiState.longPressedMediaId,
@@ -432,6 +449,7 @@ fun HomeScreen(
                                             }
                                             is TimelineItem.DayGroup -> {
                                                 DayGroupCard(
+                                                    modifier = placement,
                                                     group = item,
                                                     longPressedMediaId = uiState.longPressedMediaId,
                                                     longPressX = uiState.longPressX,
@@ -460,7 +478,7 @@ fun HomeScreen(
                                                 )
                                             }
                                             is TimelineItem.BirthMarker -> {
-                                                Column {
+                                                Column(placement) {
                                                     Column(
                                                         modifier = Modifier
                                                             .fillMaxWidth()

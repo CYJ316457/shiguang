@@ -2,6 +2,7 @@ package com.shiguang.baby.ui.home
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -44,6 +45,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.ArrayDeque
+import java.util.UUID
 
 enum class MediaTypeFilter(val label: String) {
     ALL("全部"),
@@ -68,6 +70,8 @@ data class MonthIndexEntry(
 data class HomeUiState(
     val babyInfo: BabyInfo? = null,
     val timelineItems: List<TimelineItem> = emptyList(),
+    val animateTimelinePlacement: Boolean = false,
+    val placementResetEpoch: Long = 0,
     val isLoading: Boolean = true,
     val showUploadSheet: Boolean = false,
     val needsOnboarding: Boolean = false,
@@ -115,12 +119,20 @@ class HomeViewModel(
     private val filterFlow = MutableStateFlow(MediaTypeFilter.ALL)
     private val timelineBuilder = HomeTimelineBuilder()
     private val syncDialogQueue = ArrayDeque<HomeSyncDialog>()
+    private class PendingPlacement(
+        val request: TimelinePlacementRequest,
+        val startedAt: Long = SystemClock.uptimeMillis()
+    )
+    private var pendingPlacement: PendingPlacement? = null
 
     private data class HomeContentSnapshot(
         val babyInfo: BabyInfo?,
         val allMediaCount: Int,
         val filter: MediaTypeFilter,
-        val timeline: HomeTimelineSnapshot?
+        val timeline: HomeTimelineSnapshot?,
+        val mediaItems: List<MediaItem>,
+        val placement: PendingPlacement?,
+        val placementDecision: TimelinePlacementDecision
     )
 
     private val refreshMutex = Mutex()
@@ -136,6 +148,7 @@ class HomeViewModel(
         )
 
         viewModelScope.launch {
+            var previousContent: HomeContentSnapshot? = null
             combine(
                 babyRepository.getBabyInfo(),
                 mediaRepository.getHomeMediaItems(),
@@ -143,6 +156,8 @@ class HomeViewModel(
             ) { babyInfo, mediaItems, filter ->
                 Triple(babyInfo, mediaItems, filter)
             }.mapLatest { (babyInfo, mediaItems, filter) ->
+                val previous = previousContent
+                val placement = pendingPlacement
                 withContext(Dispatchers.Default) {
                     HomeContentSnapshot(
                         babyInfo = babyInfo,
@@ -153,10 +168,22 @@ class HomeViewModel(
                                 mediaItems.filter { item -> filter.matches(item.mediaType) },
                                 info
                             )
-                        }
+                        },
+                        mediaItems = mediaItems,
+                        placement = placement,
+                        placementDecision = if (previous?.babyInfo == babyInfo && previous?.filter == filter) {
+                            decideTimelinePlacement(previous?.mediaItems, mediaItems, placement?.request)
+                        } else TimelinePlacementDecision.SKIP
                     )
                 }
             }.collect { snapshot ->
+                val matchesRequest = snapshot.placement != null && snapshot.placement === pendingPlacement
+                val animatePlacement = matchesRequest && snapshot.placementDecision == TimelinePlacementDecision.ANIMATE &&
+                    SystemClock.uptimeMillis() - requireNotNull(snapshot.placement).startedAt <= 2_000L &&
+                    _uiState.value.mediaTypeFilter == snapshot.filter
+                if (matchesRequest && snapshot.placementDecision != TimelinePlacementDecision.WAIT) {
+                    pendingPlacement = null
+                }
                 _uiState.update { current ->
                     if (snapshot.babyInfo == null) {
                         current.copy(
@@ -164,6 +191,8 @@ class HomeViewModel(
                             needsOnboarding = true,
                             babyInfo = null,
                             timelineItems = emptyList(),
+                            animateTimelinePlacement = false,
+                            placementResetEpoch = current.placementResetEpoch + 1,
                             hasMedia = false,
                             monthIndex = emptyList(),
                             mediaTypeFilter = snapshot.filter
@@ -172,6 +201,8 @@ class HomeViewModel(
                         current.copy(
                             babyInfo = snapshot.babyInfo,
                             timelineItems = requireNotNull(snapshot.timeline).timelineItems,
+                            animateTimelinePlacement = animatePlacement && !current.isLoading && !current.isPinching,
+                            placementResetEpoch = current.placementResetEpoch + if (animatePlacement) 0 else 1,
                             isLoading = false,
                             needsOnboarding = false,
                             hasMedia = snapshot.allMediaCount > 0,
@@ -180,6 +211,7 @@ class HomeViewModel(
                         )
                     }
                 }
+                previousContent = snapshot
             }
         }
 
@@ -240,6 +272,7 @@ class HomeViewModel(
     }
 
     fun setMediaTypeFilter(filter: MediaTypeFilter) {
+        cancelPlacement()
         filterFlow.value = filter
         // 筛选变化后清掉不可见选择，避免误删
         _uiState.update {
@@ -263,6 +296,7 @@ class HomeViewModel(
     }
 
     fun jumpToMonth(entry: MonthIndexEntry) {
+        cancelPlacement()
         _uiState.update {
             it.copy(
                 scrollToIndex = entry.listIndex,
@@ -332,7 +366,9 @@ class HomeViewModel(
             return
         }
         viewModelScope.launch {
-            mediaRepository.deleteByIds(ids)
+            withPlacement(TimelinePlacementRequest(removedIds = ids.toSet())) {
+                mediaRepository.deleteByIds(ids)
+            }
             _uiState.update {
                 it.copy(
                     pendingBatchDelete = false,
@@ -462,8 +498,9 @@ class HomeViewModel(
                 }
 
                 val success = if (preparedMedia.isEmpty()) 0 else try {
-                    mediaRepository.insertAll(preparedMedia.mapIndexed { index, captured ->
+                    val newItems = preparedMedia.mapIndexed { index, captured ->
                         MediaItem(
+                            uuid = UUID.randomUUID().toString(),
                             uri = captured.uri,
                             mediaType = captured.mediaType,
                             takenAt = captured.takenAt,
@@ -477,7 +514,10 @@ class HomeViewModel(
                             motionVideoLength = captured.motionVideoLength,
                             contentHash = preparedHashes[index]
                         )
-                    })
+                    }
+                    withPlacement(TimelinePlacementRequest(addedUuids = newItems.map { it.uuid }.toSet())) {
+                        mediaRepository.insertAll(newItems)
+                    }
                     preparedMedia.size
                 } catch (_: Exception) {
                     preparedMedia.forEach { media ->
@@ -564,6 +604,7 @@ class HomeViewModel(
             return
         }
         val mediaItem = MediaItem(
+            uuid = UUID.randomUUID().toString(),
             uri = captured.uri,
             mediaType = captured.mediaType,
             takenAt = captured.takenAt,
@@ -577,7 +618,9 @@ class HomeViewModel(
             motionVideoLength = captured.motionVideoLength,
             contentHash = hash
         )
-        mediaRepository.insert(mediaItem)
+        withPlacement(TimelinePlacementRequest(addedUuids = setOf(mediaItem.uuid))) {
+            mediaRepository.insert(mediaItem)
+        }
     }
 
     fun showMessage(message: String) {
@@ -667,7 +710,9 @@ class HomeViewModel(
     fun confirmDelete() {
         val id = _uiState.value.pendingDeleteMediaId ?: return
         viewModelScope.launch {
-            mediaRepository.deleteById(id)
+            withPlacement(TimelinePlacementRequest(removedIds = setOf(id))) {
+                mediaRepository.deleteById(id)
+            }
             _uiState.value = _uiState.value.copy(pendingDeleteMediaId = null)
         }
     }
@@ -689,6 +734,7 @@ class HomeViewModel(
     }
 
     fun onPinchZoom(zoom: Float) {
+        cancelPlacement()
         val scale = (_uiState.value.densityScale * zoom).coerceIn(0.4f, 2.0f)
         _uiState.value = _uiState.value.copy(
             densityScale = scale,
@@ -706,11 +752,30 @@ class HomeViewModel(
     }
 
     private fun persistDensity(density: TimelineDensity) {
+        cancelPlacement()
         prefs.edit().putString("timeline_density", density.key).apply()
         _uiState.value = _uiState.value.copy(
             density = density,
             densityScale = density.toScale()
         )
+    }
+
+    private fun cancelPlacement() {
+        pendingPlacement = null
+        _uiState.update { it.copy(animateTimelinePlacement = false, placementResetEpoch = it.placementResetEpoch + 1) }
+    }
+
+    /** 先登记再写入：Room 可能在 repository 的挂起调用返回前推送新快照。 */
+    private suspend fun <T> withPlacement(request: TimelinePlacementRequest, write: suspend () -> T): T {
+        val pending = if (request.isSmallChange) PendingPlacement(request) else null
+        pendingPlacement = pending
+        _uiState.update { it.copy(animateTimelinePlacement = false) }
+        return try {
+            write()
+        } catch (failure: Throwable) {
+            if (pendingPlacement === pending) pendingPlacement = null
+            throw failure
+        }
     }
 
     class Factory : ViewModelProvider.Factory {

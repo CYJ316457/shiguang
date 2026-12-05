@@ -35,6 +35,7 @@ import com.shiguang.baby.ui.components.ActionIcons
 import com.shiguang.baby.ui.components.MediaIcon
 import com.shiguang.baby.ui.components.MediaTypeIcon
 import com.shiguang.baby.ui.components.mediaIconRes
+import com.shiguang.baby.ui.components.snow.snowSurface
 import com.shiguang.baby.ui.theme.AudioColor
 import com.shiguang.baby.ui.theme.PhotoColor
 import com.shiguang.baby.ui.theme.VideoColor
@@ -67,7 +68,8 @@ fun MediaCard(
 
     Card(
         modifier = modifier
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .snowSurface("media_${mediaItem.uuid}", cornerRadius = 16.dp),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)

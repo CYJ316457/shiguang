@@ -49,7 +49,8 @@ class HomeTimelineBuilder(private val zoneId: ZoneId = ZoneId.systemDefault()) {
                 TimelineItem.Media(
                     mediaItem = anchor,
                     relativeDescription = relativeDescription,
-                    deltaDays = deltaDays
+                    deltaDays = deltaDays,
+                    dayKey = day.format(dayFormatter)
                 )
             } else {
                 TimelineItem.DayGroup(
