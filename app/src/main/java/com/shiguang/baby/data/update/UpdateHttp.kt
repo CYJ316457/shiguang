@@ -20,8 +20,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
 /** 禁用自动跳转，逐跳检查下载来源；取消协程时也中止阻塞的 HTTP 读取。 */
-internal class UpdateHttp(download: Boolean = false) {
-    private val client = OkHttpClient.Builder()
+internal class UpdateHttp(
+    download: Boolean = false,
+    private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(if (download) 15 else 10, TimeUnit.SECONDS)
         .readTimeout(if (download) 60 else 20, TimeUnit.SECONDS)
         .callTimeout(if (download) 0 else 20, TimeUnit.SECONDS)
@@ -29,6 +30,7 @@ internal class UpdateHttp(download: Boolean = false) {
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
         .build()
+) {
 
     suspend fun <T> request(request: Request, consume: suspend (Response) -> T): T = withContext(Dispatchers.IO) {
         var next = request.newBuilder().header("User-Agent", UpdateSource.userAgent).build()
@@ -43,7 +45,13 @@ internal class UpdateHttp(download: Boolean = false) {
                     if (hop == 5 || target == null || !UpdateSource.allowedRedirect(target)) {
                         throw UpdateException("下载地址跳转异常，请查看发布页")
                     }
-                    redirect = Request.Builder().url(target).header("User-Agent", UpdateSource.userAgent).build()
+                    // 保留 ETag、响应格式和下载编码约定；不向重定向目标转发凭证。
+                    redirect = Request.Builder().url(target).header("User-Agent", UpdateSource.userAgent)
+                        .apply {
+                            for (name in listOf("Accept", "If-None-Match", "Accept-Encoding")) {
+                                next.header(name)?.let { header(name, it) }
+                            }
+                        }.build()
                 } else {
                     result = consume(response)
                     complete = true

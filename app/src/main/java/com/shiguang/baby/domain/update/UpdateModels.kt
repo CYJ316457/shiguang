@@ -3,7 +3,7 @@ package com.shiguang.baby.domain.update
 data class InstalledAppVersion(val name: String, val code: Long)
 
 data class UpdateRelease(
-    val releaseId: Long,
+    val releaseId: Long?,
     val tag: String,
     val versionName: String,
     val versionCode: Long?,
@@ -11,13 +11,14 @@ data class UpdateRelease(
     val notes: String,
     val publishedAt: String,
     val pageUrl: String,
-    val assetId: Long,
+    val assetId: Long?,
     val assetName: String,
     val downloadUrl: String,
     val size: Long,
     val sha256: String
 ) {
-    val fileName: String get() = "$releaseId-$assetId.apk"
+    // 保留旧 API 任务文件名；公开清单没有 GitHub 内部 ID，按内容摘要命名。
+    val fileName: String get() = if (releaseId != null && assetId != null) "$releaseId-$assetId.apk" else "$sha256.apk"
 }
 
 enum class UpdatePhase {

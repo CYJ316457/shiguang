@@ -9,6 +9,7 @@ param(
     [string]$SdkPath,
     [string]$OutputDirectory,
     [string]$NotesPath,
+    [DateTimeOffset]$PublishedAt,
     [Parameter(Mandatory = $true)][long]$PreviousVersionCode
 )
 
@@ -73,6 +74,9 @@ if (Test-Path -LiteralPath $outputPath) { throw '输出目录已存在，请选�
 $releaseNotes = if ($NotesPath) { Get-Content -LiteralPath $NotesPath -Raw -Encoding UTF8 } else {
     '请在发布前填写本版本面向用户的功能变化和修复说明。'
 }
+if ($NotesPath -and ($releaseNotes.Trim().Length -eq 0 -or $releaseNotes.Length -gt 16000)) {
+    throw '更新说明不能为空，且不能超过 16000 个字符。'
+}
 $size = $apkFile.Length
 if ($size -le 0 -or $size -gt 1GB) { throw 'APK 大小超出客户端允许范围。' }
 $hash = (Get-FileHash -LiteralPath $apkFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -85,15 +89,21 @@ $metadata = [ordered]@{
     assetName = $assetName
     size = $size
     sha256 = $hash
+    notes = if ($NotesPath) { $releaseNotes.Trim() } else { '' }
+}
+if ($PSBoundParameters.ContainsKey('PublishedAt')) {
+    $metadata.publishedAt = $PublishedAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss'Z'")
 }
 $utf8 = New-Object System.Text.UTF8Encoding($false)
+$manifestJson = ($metadata | ConvertTo-Json) + "`n"
+if ($utf8.GetByteCount($manifestJson) -gt 65536) { throw '更新清单超过客户端允许的 64 KiB，请缩短更新说明。' }
 New-Item -ItemType Directory -Path $outputPath | Out-Null
 $copiedApk = Join-Path $outputPath $assetName
 Copy-Item -LiteralPath $apkFile.FullName -Destination $copiedApk
 if ((Get-FileHash -LiteralPath $copiedApk -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) {
     throw '复制后的 APK 摘要发生变化，请勿发布该目录。'
 }
-[IO.File]::WriteAllText((Join-Path $outputPath 'update.json'), (($metadata | ConvertTo-Json) + "`n"), $utf8)
+[IO.File]::WriteAllText((Join-Path $outputPath 'update.json'), $manifestJson, $utf8)
 [IO.File]::WriteAllText((Join-Path $outputPath "$assetName.sha256"), "$hash  $assetName`n", $utf8)
 $notes = @"
 # 拾光 $tag

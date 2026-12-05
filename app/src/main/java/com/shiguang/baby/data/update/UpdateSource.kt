@@ -10,6 +10,7 @@ object UpdateSource {
     private const val REPOSITORY = "shiguang"
     private const val PATH = "/$OWNER/$REPOSITORY/releases"
     const val RELEASES_PAGE = "https://github.com$PATH"
+    const val LATEST_MANIFEST = "$RELEASES_PAGE/latest/download/update.json"
     const val LATEST_API = "https://api.github.com/repos/$OWNER/$REPOSITORY/releases/latest"
     const val API_VERSION = "2026-03-10"
     val userAgent: String get() = "ShiGuang/${BuildConfig.VERSION_NAME}"

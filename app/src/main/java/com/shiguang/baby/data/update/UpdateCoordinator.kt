@@ -93,22 +93,23 @@ class UpdateCoordinator(context: Context) {
                 mutableState.value = AppUpdateState(UpdatePhase.CHECKING)
                 try {
                     val result = withContext(Dispatchers.IO) { client.latest() }
-                    val phase = withContext(Dispatchers.IO) {
+                    mutableState.value = withContext(Dispatchers.IO) {
                         val availability = UpdatePolicy.phase(result.release, verifier.installed(), Build.VERSION.SDK_INT)
                         val task = store.readTask()
-                        if (availability == UpdatePhase.AVAILABLE && task?.ready == true &&
-                            task.release.releaseId == result.release.releaseId &&
-                            task.release.assetId == result.release.assetId &&
-                            task.release.sha256 == result.release.sha256
-                        ) {
+                        val reusable = task?.takeIf { it.ready }?.let {
+                            UpdatePolicy.reuseDownloadedRelease(result.release, it.release)
+                        }
+                        var release = result.release
+                        val phase = if (availability == UpdatePhase.AVAILABLE && reusable != null) {
                             try {
-                                verifier.verify(store.file(result.release), result.release)
+                                verifier.verify(store.file(reusable), reusable)
+                                release = reusable
                                 UpdatePhase.READY
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (_: Exception) { availability }
                         } else availability
+                        AppUpdateState(phase, release, checkedAt = result.checkedAt)
                     }
-                    mutableState.value = AppUpdateState(phase, result.release, checkedAt = result.checkedAt)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {

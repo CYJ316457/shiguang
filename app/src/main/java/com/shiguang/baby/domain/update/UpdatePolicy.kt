@@ -28,6 +28,14 @@ object UpdatePolicy {
         }
     }
 
+    /** 查询来源变化不改变 APK 身份；仍需对实际文件重新执行完整校验。 */
+    fun reuseDownloadedRelease(checked: UpdateRelease, downloaded: UpdateRelease): UpdateRelease? = checked.takeIf {
+        it.tag == downloaded.tag && it.versionName == downloaded.versionName &&
+            it.versionCode == downloaded.versionCode && it.minSdk == downloaded.minSdk &&
+            it.assetName == downloaded.assetName && it.downloadUrl == downloaded.downloadUrl &&
+            it.size == downloaded.size && it.sha256 == downloaded.sha256
+    }?.copy(releaseId = downloaded.releaseId, assetId = downloaded.assetId)
+
     private fun compareVersions(remote: String, local: String): Int {
         val left = normalizedVersion(remote).split('.').map(String::toInt)
         val right = normalizedVersion(local).split('.').map(String::toInt)
