@@ -123,6 +123,7 @@ fun AppNavigation() {
                 onOpenBaiduSync = { navController.navigate(Routes.BAIDU_SYNC) },
                 onOpenFaceToFaceSync = { navController.navigate(Routes.FACE_TO_FACE) },
                 onOpenAvatarPicker = { navController.navigate(Routes.AVATAR_PICKER) },
+                isImporting = { homeViewModel.uiState.value.isImporting },
                 viewModel = settingsViewModel
             )
         }

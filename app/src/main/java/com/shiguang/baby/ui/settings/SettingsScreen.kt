@@ -75,6 +75,7 @@ fun SettingsScreen(
     onOpenBaiduSync: () -> Unit = {},
     onOpenFaceToFaceSync: () -> Unit = {},
     onOpenAvatarPicker: () -> Unit = {},
+    isImporting: () -> Boolean = { false },
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory())
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -96,6 +97,15 @@ fun SettingsScreen(
             }
             viewModel.consumeSaveCompleted()
         }
+    }
+
+    uiState.saveError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissSaveError() },
+            title = { Text("保存失败") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { viewModel.dismissSaveError() }) { Text("知道了") } }
+        )
     }
 
     if (uiState.showConfirmDialog) {
@@ -271,6 +281,7 @@ fun SettingsScreen(
 
             Button(
                 onClick = { viewModel.save() },
+                enabled = !uiState.isSaving,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
@@ -331,6 +342,8 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 AboutRow(title = "版本", value = "v${BuildConfig.VERSION_NAME}")
+                Spacer(modifier = Modifier.height(8.dp))
+                AppUpdateSection(settingsViewModel = viewModel, isImporting = isImporting)
                 Spacer(modifier = Modifier.height(8.dp))
                 AboutRow(title = "说明", value = "本地成长相册，记录宝宝每一刻")
                 Spacer(modifier = Modifier.height(8.dp))

@@ -3,6 +3,8 @@
     <files-path name="pictures" path="Pictures/" />
     <files-path name="movies" path="Movies/" />
     <files-path name="music" path="Music/" />
+    <!-- 仅向系统安装器临时授权更新包目录 -->
+    <files-path name="updates" path="updates/" />
     <!-- Only share exports are exposed from cache; never expose cache root -->
     <cache-path name="share" path="share/" />
 </paths>
