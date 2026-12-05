@@ -16,6 +16,7 @@ import com.shiguang.baby.data.repository.BabyRepository
 import com.shiguang.baby.data.repository.MediaRepository
 import com.shiguang.baby.data.sync.DeleteLogStore
 import com.shiguang.baby.data.sync.SyncCoordinator
+import com.shiguang.baby.data.update.UpdateCoordinator
 import com.shiguang.baby.widget.WidgetRefreshScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,8 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
     lateinit var p2pSyncEngine: P2pSyncEngine
         private set
     lateinit var trustedDeviceStore: TrustedDeviceStore
+        private set
+    lateinit var updateCoordinator: UpdateCoordinator
         private set
 
     override fun onCreate() {
@@ -83,6 +86,7 @@ class ShiGuangApp : Application(), ImageLoaderFactory {
             android.util.Log.e("ShiGuangApp", "信任设备写盘失败", error)
         }
         p2pSyncEngine = P2pSyncEngine(p2pLocalStore, trustedDeviceStore)
+        updateCoordinator = UpdateCoordinator(this)
 
         // 回填存量数据的 content_hash（老版本可能为 null，去重依赖该字段）；幂等，逐行跳过已有值
         applicationScope.launch {

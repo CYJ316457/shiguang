@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class SettingsUiState(
     val name: String = "我的宝宝",
@@ -20,7 +23,9 @@ data class SettingsUiState(
     val showConfirmDialog: Boolean = false,
     val pendingBirthDate: Long? = null,
     val saveCompleted: Boolean = false,
-    val isFirstSetup: Boolean = true
+    val isFirstSetup: Boolean = true,
+    val isSaving: Boolean = false,
+    val saveError: String? = null
 )
 
 class SettingsViewModel(
@@ -32,6 +37,7 @@ class SettingsViewModel(
 
     private val _uiState = MutableStateFlow(SettingsUiState(avatarUri = defaultAvatarUri))
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+    private val saveMutex = Mutex()
 
     init {
         viewModelScope.launch {
@@ -102,7 +108,28 @@ class SettingsViewModel(
     }
 
     fun save() {
+        if (_uiState.value.isSaving) return
         viewModelScope.launch {
+            try {
+                persist(navigateAfterSave = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.value = _uiState.value.copy(saveError = "保存失败，请重试")
+            }
+        }
+    }
+
+    /** 升级前保存复用原有持久化，完成后留在设置页。 */
+    suspend fun saveForUpdate() = persist(navigateAfterSave = false)
+
+    fun dismissSaveError() {
+        _uiState.value = _uiState.value.copy(saveError = null)
+    }
+
+    private suspend fun persist(navigateAfterSave: Boolean) = saveMutex.withLock {
+        _uiState.value = _uiState.value.copy(isSaving = true, saveError = null)
+        try {
             val state = _uiState.value
             val existing = babyRepository.getBabyInfoOnce()
             val avatarUri = state.avatarUri?.takeIf { it.isNotBlank() }
@@ -118,16 +145,21 @@ class SettingsViewModel(
                     updatedAt = System.currentTimeMillis()
                 )
             )
-            _uiState.value = state.copy(
+            val latest = _uiState.value
+            val editedDuringSave = latest.name != state.name || latest.birthDate != state.birthDate ||
+                latest.avatarUri != state.avatarUri || latest.pendingBirthDate != state.pendingBirthDate
+            _uiState.value = latest.copy(
                 isSaved = true,
-                isDirty = false,
-                showConfirmDialog = false,
-                pendingBirthDate = null,
-                saveCompleted = true,
+                isDirty = editedDuringSave,
+                showConfirmDialog = if (editedDuringSave) latest.showConfirmDialog else false,
+                pendingBirthDate = if (editedDuringSave) latest.pendingBirthDate else null,
+                saveCompleted = navigateAfterSave && !editedDuringSave,
                 isFirstSetup = false,
-                name = state.name.ifBlank { "我的宝宝" },
-                avatarUri = avatarUri
+                name = if (editedDuringSave) latest.name else state.name.ifBlank { "我的宝宝" },
+                avatarUri = if (editedDuringSave) latest.avatarUri else avatarUri
             )
+        } finally {
+            _uiState.value = _uiState.value.copy(isSaving = false)
         }
     }
 
