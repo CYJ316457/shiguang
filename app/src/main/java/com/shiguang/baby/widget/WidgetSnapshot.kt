@@ -20,6 +20,11 @@ enum class WidgetVariant(
         R.layout.widget_growth_day,
         300 to 208,
         visualMediaOnly = true
+    ),
+    TWO_BY_TWO_POLAROID(
+        R.layout.widget_growth_polaroid,
+        143 to 188,
+        visualMediaOnly = true
     )
 }
 
@@ -44,7 +49,9 @@ data class WidgetSnapshot(
     val avatarUri: String?,
     val latestMedia: WidgetLatestMedia?,
     /** 出生日算第 1 天；出生前为 0 或负数。 */
-    val dayNumber: Int? = null
+    val dayNumber: Int? = null,
+    /** 拍立得卡轮播用：最近若干条视觉媒体，最新在前。 */
+    val recentMedia: List<WidgetLatestMedia> = emptyList()
 ) {
     companion object {
         fun unconfigured(todayLabel: String): WidgetSnapshot = WidgetSnapshot(

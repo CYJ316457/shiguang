@@ -82,4 +82,38 @@ class WidgetSnapshotBuilderTest {
         assertNull(result.avatarUri)
         assertEquals(1, result.dayNumber)
     }
+
+    @Test
+    fun recentMediaKeepsCarouselSlidesNewestFirst() {
+        val baby = BabyInfo(birthDate = birthDate)
+        val older = MediaItem(
+            id = 1,
+            uri = "content://com.shiguang.baby.fileprovider/pictures/older",
+            mediaType = MediaType.PHOTO,
+            takenAt = now - 60_000,
+            mimeType = "image/jpeg"
+        )
+        val newer = MediaItem(
+            id = 2,
+            uri = "content://com.shiguang.baby.fileprovider/pictures/newer",
+            mediaType = MediaType.VIDEO,
+            takenAt = now,
+            mimeType = "video/mp4"
+        )
+
+        val result = runBlocking {
+            WidgetSnapshotBuilder(
+                loadBabyInfo = { baby },
+                loadLatestMedia = { newer },
+                loadRecentMedia = { listOf(newer, older) },
+                nowMillis = { now }
+            ).build()
+        }
+
+        assertEquals(listOf(newer.takenAt, older.takenAt), result.recentMedia.map { it.takenAt })
+        assertEquals(
+            listOf(MediaType.VIDEO, MediaType.PHOTO),
+            result.recentMedia.map { it.mediaType }
+        )
+    }
 }

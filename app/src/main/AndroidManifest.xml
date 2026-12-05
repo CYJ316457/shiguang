@@ -103,6 +103,18 @@
                 android:resource="@xml/widget_growth_day_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.GrowthWidgetPolaroidProvider"
+            android:exported="true"
+            android:label="@string/widget_growth_polaroid_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_growth_polaroid_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

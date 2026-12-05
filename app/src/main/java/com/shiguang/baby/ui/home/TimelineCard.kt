@@ -58,6 +58,8 @@ val TimelineRailWidth = 104.dp
 
 /** 圆点槽宽度；竖线穿过其中心 */
 val TimelineDotSlotWidth = 20.dp
+// 雪帽最高 12dp，与月龄标签之间仍留 4dp。
+internal val TimelineSnowClearance = 16.dp
 
 /**
  * 首页时间轴上的媒体卡片。
@@ -100,7 +102,7 @@ fun TimelineCard(
             compact = density == TimelineDensity.COMPACT,
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(TimelineSnowClearance))
 
         Box(
             modifier = Modifier

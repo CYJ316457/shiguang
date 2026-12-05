@@ -35,6 +35,9 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
         if (variant == WidgetVariant.FOUR_BY_TWO_DAY) {
             return renderDayCard(snapshot, variant)
         }
+        if (variant == WidgetVariant.TWO_BY_TWO_POLAROID) {
+            return renderPolaroidCard(snapshot, variant)
+        }
         val views = RemoteViews(context.packageName, variant.layoutResId)
         views.setTextViewText(R.id.widget_name, snapshot.babyName)
         views.setTextViewText(R.id.widget_age, snapshot.relativeAge)
@@ -53,6 +56,7 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
             WidgetVariant.FOUR_BY_TWO -> renderMediaCard(views, snapshot, showDate = true)
             WidgetVariant.TWO_BY_TWO_PHOTO -> Unit
             WidgetVariant.FOUR_BY_TWO_DAY -> Unit
+            WidgetVariant.TWO_BY_TWO_POLAROID -> Unit
         }
         if (variant == WidgetVariant.TWO_BY_TWO) {
             // 竖排布局：隐藏媒体后仅剩头部，置中避免顶部悬空
@@ -168,22 +172,59 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
         return views
     }
 
-    private fun loadPhotoOnlyBitmap(media: WidgetLatestMedia): Bitmap? {
+    private fun renderPolaroidCard(snapshot: WidgetSnapshot, variant: WidgetVariant): RemoteViews {
+        val views = RemoteViews(context.packageName, variant.layoutResId)
+        views.setOnClickPendingIntent(R.id.widget_root, homePendingIntent())
+
+        val configured = snapshot.state != WidgetState.UNCONFIGURED
+        if (configured) {
+            views.setTextViewText(R.id.widget_name, snapshot.babyName)
+            views.setTextViewText(R.id.widget_age, snapshot.relativeAge)
+            renderAvatar(views, snapshot.avatarUri)
+        }
+
+        views.setViewVisibility(
+            R.id.widget_unconfigured_text,
+            if (configured) View.GONE else View.VISIBLE
+        )
+
+        if (!configured) return views
+
+        // 最近几张照片/视频首帧轮流淡入淡出；位图压到 224px，多页合计不超 RemoteViews 事务上限
+        val slides = snapshot.recentMedia
+            .ifEmpty { listOfNotNull(snapshot.latestMedia) }
+            .take(POLAROID_MAX_SLIDES)
+            .mapNotNull { media -> loadPhotoOnlyBitmap(media, POLAROID_MAX_PX) }
+        if (slides.isEmpty()) return views
+
+        views.removeAllViews(R.id.widget_polaroid_flipper)
+        slides.forEach { bitmap ->
+            val itemViews = RemoteViews(context.packageName, R.layout.widget_polaroid_item)
+            itemViews.setImageViewBitmap(R.id.widget_polaroid_slide_image, bitmap)
+            views.addView(R.id.widget_polaroid_flipper, itemViews)
+        }
+        return views
+    }
+
+    private fun loadPhotoOnlyBitmap(
+        media: WidgetLatestMedia,
+        maxPx: Int = PHOTO_ONLY_MAX_PX
+    ): Bitmap? {
         val thumbnail = media.thumbnailUri
             ?.takeIf { it.isNotBlank() }
-            ?.let { loadUriBitmap(it, PHOTO_ONLY_MAX_PX) }
+            ?.let { loadUriBitmap(it, maxPx) }
         if (thumbnail != null) return thumbnail
         return when (media.mediaType) {
-            MediaType.PHOTO -> loadUriBitmap(media.uri, PHOTO_ONLY_MAX_PX)
-            MediaType.VIDEO -> extractVideoFrame(media.uri)
+            MediaType.PHOTO -> loadUriBitmap(media.uri, maxPx)
+            MediaType.VIDEO -> extractVideoFrame(media.uri, maxPx)
             MediaType.AUDIO -> null
         }
     }
 
-    private fun extractVideoFrame(uriString: String): Bitmap? {
+    private fun extractVideoFrame(uriString: String, maxPx: Int = PHOTO_ONLY_MAX_PX): Bitmap? {
         return try {
             val uri = MediaFileHelper.readableUri(context, uriString)
-            MediaThumbnailHelper.createVideoFrame(context, uri, PHOTO_ONLY_MAX_PX)
+            MediaThumbnailHelper.createVideoFrame(context, uri, maxPx)
         } catch (error: Exception) {
             Log.w(TAG, "读取小组件视频首帧失败", error)
             null
@@ -475,6 +516,8 @@ class WidgetRemoteViewsRenderer(private val context: Context) {
         const val AVATAR_SIZE_DP = 64
         const val MEDIA_MAX_PX = 256
         const val PHOTO_ONLY_MAX_PX = 448
+        const val POLAROID_MAX_PX = 224
+        const val POLAROID_MAX_SLIDES = 3
         const val WIDGET_CORNER_DP = 24
 
         val LIGHT_TEXT_COLORS = TextPalette(

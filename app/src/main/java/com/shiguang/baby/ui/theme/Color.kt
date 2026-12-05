@@ -27,6 +27,11 @@ val PhotoColor = Color(0xFF4CAF50)
 val VideoColor = Color(0xFF5C6BC0)
 val AudioColor = Color(0xFFFFA726)
 
+// 落雪：浅色背景上的雪粒略带灰蓝，积雪下沿贴合卡片。
+val SnowParticle = Color(0xFFAEC6D6)
+val SnowCap = Color(0xFFFAFDFF)
+val SnowCapEdge = Color(0x52798E9F)
+
 // 深色模式
 val DarkBackground = Color(0xFF121212)
 val DarkSurface = Color(0xFF1E1E1E)
@@ -35,3 +40,6 @@ val DarkOnBackground = Color(0xFFE6E1E5)
 val DarkOnSurface = Color(0xFFE6E1E5)
 val DarkOnSurfaceVariant = Color(0xFFC4C6CC)
 val DarkOutline = Color(0xFF3C3C3C)
+val DarkSnowParticle = Color(0xFFCCDCE5)
+val DarkSnowCap = Color(0xFFC6D6E0)
+val DarkSnowCapEdge = Color(0x60586B7A)
